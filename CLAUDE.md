@@ -25,7 +25,9 @@ A lightweight, zero-dependency Node.js client for the
 ## Formatting
 
 Prettier, configured by `.prettierrc.json` (4-space indent, no semicolons,
-single quotes) and `.prettierignore`. Run `npm run format` before committing.
+single quotes) and `.prettierignore`. Run `npm ci` once so the scripts use the
+pinned Prettier (they call `npx prettier`, which otherwise fetches the latest),
+then `npm run format` before committing.
 
 ## Verification gate
 
@@ -42,7 +44,16 @@ Jest runs everything under `test/`:
   `PODCASTINDEX_API_KEY` and `PODCASTINDEX_API_SECRET` are set, so the gate is
   green offline.
 
-CI (GitHub Actions) runs the same gate on Node 22 and 24.
+## CI
+
+- `.github/workflows/ci.yml` (GitHub Actions) runs the gate with `npm ci` on
+  Node 22 and 24, on pushes to `master` and on pull requests. It passes the API
+  secrets to `npm test`, so when they are configured CI also runs the live
+  suite and can fail on API outages or data drift that the offline gate misses.
+- `.gitlab-ci.yml` is a legacy pipeline: its `test` job uses Node 24 only and
+  `allow_failure: true`, and its `deploy` job runs `npm publish` on every
+  non-tag push to any branch. **Do not push to a GitLab remote**; publishing is
+  a maintainer action.
 
 ## Layout
 
@@ -52,3 +63,8 @@ CI (GitHub Actions) runs the same gate on Node 22 and 24.
 - `jest.config.js`: Jest configuration
 - `CHANGELOG.md`: release notes
 - `README.md`: usage documentation
+- `package.json`: scripts, `engines`, and the `files` allowlist; add any new
+  file that must ship in the npm package there
+- `.prettierrc.json` / `.prettierignore`: formatting config
+- `.github/workflows/ci.yml`, `.gitlab-ci.yml`: CI (see above)
+- `license`: MIT license
