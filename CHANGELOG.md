@@ -13,6 +13,14 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **The factory takes one options object:**
   `podcastIndexApi({ key, secret, userAgent })`. Positional arguments are
   removed; a v2-style call throws a `TypeError` that shows the new form.
+- **Every named method takes one options object** with the API's own parameter
+  names, such as `searchByTerm({ q: 'batman', max: 5 })`. Positional arguments
+  are removed; a v2-style call rejects with a `TypeError` that shows the new
+  form. Method names and default `max` values stay the same. The README lists the
+  old and new form of every method.
+- **`custom()` leaves out parameters that are `false`** and sends `true` as a flag
+  without a value, except for `aponly`, which the API needs as `aponly=true`.
+  Before, `clean: false` turned the filter on.
 - **Every failed request now rejects with `PodcastIndexError`.** Named methods
   and `custom()` reject on any status of 400 or higher and on a boolean
   `status: false`. Before, only HTTP 500 and `status: "false"` rejected, so a
@@ -34,15 +42,30 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Methods for the 12 endpoints that had none: `searchMusicByTerm`,
+  `podcastsByMedium`, `podcastsBatchByGUID`, `episodesByPodcastGUID`,
+  `episodesByGUID`, `episodesLive`, `recentNewValueFeeds`, `recentData`,
+  `valueByPodcastGUID`, `valueByEpisodeGUID`, `valueBatchByEpisodeGUID` and
+  `statsCurrent`.
+- Every parameter in the API docs can now be passed to the existing methods, such
+  as `max`, `similar` and `aponly` for searches, `newest` and `enclosure` for
+  episodes, and `podcast-valueTimeSplit` and `start_at` for `podcastsByTag`.
+  Options that the library doesn't know are passed on to the API.
+- Settings for a single request, as the second argument of every named method:
+  `signal` to cancel it and `timeoutMs`.
+- A third argument for `custom()` with `method`, `body`, `signal` and
+  `timeoutMs`, so it can send POST requests.
 - `timeoutMs` option.
 - `fetch` option to replace the global `fetch`, for example to use a proxy.
-- Response types for every named method, generated from the official API spec and
-  corrected where the live API differs. The common shapes are exported: `Podcast`,
+- Response and option types for every named method, generated from the official API
+  spec and corrected where the live API differs. The common shapes are exported: `Podcast`,
   `Episode`, `Value`, `ValueDestination`, `Category`, `Person`, `Transcript`,
   `Soundbite` and `SocialInteract`.
 
 ### Fixed
 
+- `fulltext` returns the full text. The library sent it as `fullText`, which the
+  API ignores.
 - A JSON `null` body no longer causes a `TypeError`.
 - The error message for a plain-text response is only its first line. The API
   repeats the request headers further down when the local clock is off, so the
