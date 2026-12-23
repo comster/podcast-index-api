@@ -4,6 +4,36 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 3.0.0 (unreleased)
+
+**This version contains breaking changes.**
+
+### Changed (breaking)
+
+- **The factory takes one options object:**
+  `podcastIndexApi({ key, secret, userAgent })`. Positional arguments are
+  removed; a v2-style call throws a `TypeError` that shows the new form.
+- **Every failed request now rejects with `PodcastIndexError`.** Named methods
+  and `custom()` reject on any non-2xx status and on a boolean `status: false`.
+  Before, only HTTP 500 and `status: "false"` rejected, so a 401, 429 or 503
+  with a JSON body looked like a success.
+- **Network failures reject with `PodcastIndexError`** instead of a bare
+  `TypeError: fetch failed`. `code` is `undefined` and the original error is in
+  `cause`.
+- **Requests time out after 30 seconds.** Before, the library set no limit.
+  Change it with the `timeoutMs` option; `0` disables it.
+- **`api()` resolves for every HTTP response**, as documented. A body that is
+  not JSON is returned as text instead of causing a rejection.
+
+### Added
+
+- `timeoutMs` option.
+- `fetch` option to replace the global `fetch`, for example to use a proxy.
+
+### Fixed
+
+- A JSON `null` body no longer causes a `TypeError`.
+
 ## [2.0.0]
 
 A modernization release. **This version contains breaking changes.**

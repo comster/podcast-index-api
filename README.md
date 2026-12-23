@@ -29,11 +29,11 @@ npm install podcast-index-api
 ```js
 const podcastIndexApi = require('podcast-index-api')
 
-const api = podcastIndexApi(
-    process.env.PODCAST_INDEX_KEY,
-    process.env.PODCAST_INDEX_SECRET,
-    'my-app/1.0 (https://example.com)', // your own User-Agent
-)
+const api = podcastIndexApi({
+    key: process.env.PODCAST_INDEX_KEY,
+    secret: process.env.PODCAST_INDEX_SECRET,
+    userAgent: 'my-app/1.0 (https://example.com)', // your own User-Agent
+})
 
 async function main() {
     const { feeds } = await api.searchByTerm('The Joe Rogan Experience')
@@ -43,7 +43,17 @@ async function main() {
 main().catch(console.error)
 ```
 
-All three constructor arguments are **required**; the factory throws if any is missing.
+### Options
+
+| Option      | Required | Description                                                                                                                                               |
+| ----------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `key`       | yes      | Your API key.                                                                                                                                             |
+| `secret`    | yes      | Your API secret.                                                                                                                                          |
+| `userAgent` | yes      | Identifies your app.                                                                                                                                      |
+| `timeoutMs` | no       | How long to wait for a complete response, as a whole number of milliseconds. Defaults to `30000`; `0` disables the timeout.                               |
+| `fetch`     | no       | Replaces the global `fetch`, for example to go through a proxy or to stub requests in tests. It must honor the `signal` it is given for timeouts to work. |
+
+The factory throws if a required option is missing or `timeoutMs` is invalid.
 
 ### ESM / `import`
 
@@ -52,7 +62,7 @@ The package is CommonJS, but it works from ES modules (and TypeScript) via a def
 ```js
 import podcastIndexApi from 'podcast-index-api'
 
-const api = podcastIndexApi(key, secret, userAgent)
+const api = podcastIndexApi({ key, secret, userAgent })
 
 // the error class is available on the default import:
 const { PodcastIndexError } = podcastIndexApi
@@ -87,7 +97,12 @@ Methods resolve to the **raw JSON returned by the Podcast Index API** — the li
 
 ## Error handling
 
-When a request fails — an HTTP 500, a non-2xx auth/WAF response, or a body with `status: "false"` — the method **rejects with a `PodcastIndexError`**, a real `Error` subclass:
+When a request fails, the method **rejects with a `PodcastIndexError`**, a real `Error` subclass. A request fails when:
+
+- the HTTP status is not 2xx
+- the body has `status: "false"` (or `false`), which the API can send with HTTP 200 when nothing matches
+- the body is empty or not JSON
+- no complete response arrives, because of a network failure or a timeout
 
 ```js
 const podcastIndexApi = require('podcast-index-api')
@@ -100,11 +115,22 @@ try {
         console.error(err.message) // e.g. "Feed url not found."
         console.error(err.code) // HTTP status code, e.g. 400
         console.error(err.body) // parsed JSON error payload, when available
+        console.error(err.cause) // original error, for network failures and timeouts
     }
 }
 ```
 
-> The low-level `api(path)` method does **not** throw on API errors — it resolves with `{ statusCode, body }`. Use the named methods (or `custom`) for normal use.
+`message` is the API's own description when there is one, then the plain-text body, then `Request failed.`
+
+`code` is `undefined` when no complete response arrived. To tell a timeout from another network failure, check the cause:
+
+```js
+if (err.cause?.name === 'TimeoutError') {
+    // took longer than timeoutMs
+}
+```
+
+> The low-level `api(path)` method does **not** reject on API errors. It resolves with `{ statusCode, body }` for every HTTP response, with `body` as text when it is not JSON, and rejects only when no complete response arrived. Use the named methods (or `custom`) for normal use.
 
 ## TypeScript
 
@@ -114,7 +140,7 @@ Type declarations ship with the package (`index.d.ts`) — no `@types` package n
 import podcastIndexApi from 'podcast-index-api' // needs esModuleInterop
 // or: import podcastIndexApi = require('podcast-index-api')
 
-const api = podcastIndexApi(key, secret, userAgent)
+const api = podcastIndexApi({ key, secret, userAgent })
 ```
 
 ## Functions

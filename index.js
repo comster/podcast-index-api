@@ -5,11 +5,12 @@ const querystring = require('querystring')
 // API docs: https://podcastindex-org.github.io/docs-api/#get-/search/byterm
 //
 
-// Error thrown for a failed API request. Carries the HTTP `code` and, when the
-// server returned a JSON error payload, the parsed `body`.
+// Error thrown for a failed API request. Carries the HTTP `code` (undefined when
+// no full response arrived), the parsed `body` when the server sent JSON, and the
+// original error as `cause` for network failures and timeouts.
 class PodcastIndexError extends Error {
-    constructor(message, code, body) {
-        super(message)
+    constructor(message, code, body, options) {
+        super(message, options)
         this.name = 'PodcastIndexError'
         this.code = code
         this.body = body
@@ -17,6 +18,10 @@ class PodcastIndexError extends Error {
 }
 
 const BASE_API_URL = 'https://api.podcastindex.org/api/1.0/'
+
+const DEFAULT_TIMEOUT_MS = 30000
+// Node's timers overflow above this and fire almost immediately
+const MAX_TIMEOUT_MS = 2 ** 31 - 1
 
 const PATH_SEARCH_BY_TERM = 'search/byterm'
 const PATH_SEARCH_BY_TITLE = 'search/bytitle'
@@ -54,24 +59,37 @@ const qs = (o) => {
     return '?' + querystring.stringify(params)
 }
 
-const withResponse = (response) => {
-    // Check for success or failure and surface a predictable error
-    const body = response.body
-    if (
-        response.statusCode === 500 ||
-        (body.hasOwnProperty('status') && body.status === 'false')
-    ) {
-        // Use the server's error description when present
-        const message = body.hasOwnProperty('description')
-            ? body.description
-            : 'Request failed.'
-        throw new PodcastIndexError(message, response.statusCode, body)
-    }
-    // Success // 200
-    return body
+// Return the body of a successful response, or throw a predictable error. The API
+// can report a failure with HTTP 200, so check the body's own status as well.
+const withResponse = ({ statusCode, body, isJson }) => {
+    const httpOk = statusCode >= 200 && statusCode < 300
+    const status = body?.status
+    if (httpOk && isJson && status !== 'false' && status !== false) return body
+
+    // Auth/WAF errors come back as plain text or HTML instead of JSON
+    const message = isJson ? body?.description : body
+    throw new PodcastIndexError(
+        message || 'Request failed.',
+        statusCode,
+        isJson ? body : undefined,
+    )
 }
 
-module.exports = (key, secret, userAgent) => {
+module.exports = (options) => {
+    // Don't echo the arguments: a v2-style call passes the secret here
+    if (typeof options !== 'object' || options === null) {
+        throw new TypeError(
+            'Expected a single options object: podcastIndexApi({ key, secret, userAgent })',
+        )
+    }
+    const {
+        key,
+        secret,
+        userAgent,
+        timeoutMs = DEFAULT_TIMEOUT_MS,
+        fetch: customFetch,
+    } = options
+
     // A User-Agent is required: the API rejects requests with a missing or
     // generic/sample User-Agent, so callers must supply their own.
     if (!key || !secret || !userAgent) {
@@ -79,37 +97,74 @@ module.exports = (key, secret, userAgent) => {
             'API Key, Secret, and User-Agent are required from https://api.podcastindex.org/',
         )
     }
+    if (
+        !Number.isInteger(timeoutMs) ||
+        timeoutMs < 0 ||
+        timeoutMs > MAX_TIMEOUT_MS
+    ) {
+        throw new RangeError(
+            `timeoutMs must be an integer from 0 to ${MAX_TIMEOUT_MS} (0 disables the timeout)`,
+        )
+    }
 
-    // Signed request against the API using the built-in fetch (Node >=22).
-    // Returns { statusCode, body } so withResponse() can stay unchanged.
-    const api = async (path) => {
+    // Signed request against the API. Resolves for every HTTP response, with the
+    // body as text when it isn't JSON. Rejects only when no full response arrived.
+    const request = async (path) => {
         const dt = new Date().getTime() / 1000
-        const response = await fetch(BASE_API_URL + path, {
-            headers: {
-                'User-Agent': userAgent,
-                'X-Auth-Date': String(dt),
-                'X-Auth-Key': key,
-                Authorization: crypto
-                    .createHash('sha1')
-                    .update(key + secret + dt)
-                    .digest('hex'),
-            },
-        })
-        // Auth/WAF errors come back as plain text or HTML, so fall back to a
-        // predictable { message, code } error when the body isn't JSON.
-        const text = await response.text()
+        const signal = timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined
+        // Look up the global on each request so replacing it later still works
+        const send = customFetch || fetch
+        let statusCode, text
         try {
-            return { statusCode: response.status, body: JSON.parse(text) }
+            const response = await send(BASE_API_URL + path, {
+                headers: {
+                    'User-Agent': userAgent,
+                    'X-Auth-Date': String(dt),
+                    'X-Auth-Key': key,
+                    Authorization: crypto
+                        .createHash('sha1')
+                        .update(key + secret + dt)
+                        .digest('hex'),
+                },
+                signal,
+            })
+            statusCode = response.status
+            text = await response.text()
         } catch (err) {
+            if (signal?.aborted) {
+                // Some fetch implementations throw their own AbortError, so
+                // use the signal's reason: it is always a TimeoutError
+                throw new PodcastIndexError(
+                    `Request timed out after ${timeoutMs} ms.`,
+                    undefined,
+                    undefined,
+                    { cause: signal.reason },
+                )
+            }
+            // The built-in fetch only says "fetch failed"; its cause says why
+            const reason =
+                err?.cause?.code || err?.cause?.message || err?.message
             throw new PodcastIndexError(
-                text || 'Request failed.',
-                response.status,
+                `Network error: ${reason}`,
+                undefined,
+                undefined,
+                { cause: err },
             )
+        }
+        try {
+            return { statusCode, body: JSON.parse(text), isJson: true }
+        } catch {
+            return { statusCode, body: text, isJson: false }
         }
     }
 
+    const api = async (path) => {
+        const { statusCode, body } = await request(path)
+        return { statusCode, body }
+    }
+
     const custom = async (path, queries) => {
-        const response = await api(path + qs(queries))
+        const response = await request(path + qs(queries))
         return withResponse(response)
     }
 
