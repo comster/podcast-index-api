@@ -97,5 +97,6 @@ pass a file or a flag: `npm test -- test/unit.js` or
 - `package.json`: scripts, `engines`, and the `files` allowlist; add any new
   file that must ship in the npm package there
 - `.prettierrc.json` / `.prettierignore`: formatting config
+- `.gitattributes`: keeps LF line endings on Windows, which the gate needs
 - `.github/workflows/ci.yml`: CI (see above)
 - `license`: MIT license
