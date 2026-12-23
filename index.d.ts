@@ -1,17 +1,197 @@
 // Type definitions for podcast-index-api
 // Project: https://github.com/comster/podcast-index-api
 //
-// The factory returns an object of API methods. Endpoints resolve to the raw
-// JSON returned by the Podcast Index API; see the official docs for response
-// shapes: https://podcastindex-org.github.io/docs-api/
+// This file is written by hand. The factory returns an object of API methods,
+// which resolve to the raw JSON of the Podcast Index API. Their response types
+// come from api-types.d.ts, which is generated from the official API spec:
+// https://podcastindex-org.github.io/docs-api/
+
+import type { components, paths } from './api-types'
+
+type Schemas = components['schemas']
+
+// ---- Corrections -----------------------------------------------------------
+// Where the live API differs from the spec, as checked on 2026-12-23 against
+// spec 1.12.1. Correct the types here, never in api-types.d.ts.
+
+/** Corrections to a field wherever a field of that name appears. */
+interface FieldCorrections {
+    // The spec describes no keys, which generates an object without any
+    categories: Record<string, string> | null
+    // Not nullable in the spec
+    generator: string | null
+    // `type` is copied from the feed, so it can be anything, not only the values
+    // in the spec
+    model: Fixed<Schemas['model_v4v'], { type?: string }>
+    destinations: podcastIndexApi.ValueDestination[]
+    // The spec calls the `uri` of an item `url`
+    socialInteract: podcastIndexApi.SocialInteract[] | null
+}
+
+/** Corrections to the top-level fields of one endpoint's response. */
+interface ResponseCorrections {
+    // A lookup by ID that finds nothing succeeds, with an empty array in place of
+    // the object. Lookups by URL reject instead.
+    '/podcasts/byfeedid': {
+        /** The podcast, or an empty array when nothing matches. */
+        feed: Corrected<Schemas['feed_podcast']> | []
+    }
+    '/podcasts/byitunesid': {
+        /** The podcast, or an empty array when nothing matches. */
+        feed: Corrected<Schemas['feed_itunes']> | []
+        /** The iTunes ID passed to the request, as a number. */
+        query: { id?: number }
+    }
+    '/podcasts/byguid': {
+        /** The podcast, or an empty array when nothing matches. */
+        feed: Corrected<Schemas['feed_podcast']> | []
+        /** `id` is the GUID, not the feed ID. It is absent when nothing matches. */
+        query: { guid?: string; id?: string }
+    }
+    '/episodes/byid': {
+        /** The episode, or an empty array when nothing matches. */
+        episode: Corrected<Schemas['episode_object']> | []
+        /** The episode ID passed to the request, as a string. */
+        id: string
+    }
+
+    // The API echoes some parameters in another type than the spec says
+    '/episodes/byfeedurl': {
+        /** The feed URL passed to the request. */
+        query: string
+    }
+    '/episodes/byitunesid': {
+        /** The iTunes ID passed to the request, as a number. */
+        query: number
+    }
+    '/podcasts/trending': {
+        /** A string when `since` was passed to the request, else a number. */
+        since: number | string
+    }
+    '/episodes/random': {
+        /** A string when `max` was passed to the request, else a number. */
+        max: number | string
+    }
+    '/recent/episodes': {
+        /** A string when `max` was passed to the request, else a number. */
+        max: number | string
+    }
+    '/recent/feeds': {
+        /** A string when `max` was passed to the request, else null. */
+        max: number | string | null
+        /** A string when `since` was passed to the request. */
+        since: number | string | null
+    }
+
+    '/podcasts/bytag': {
+        /** Feed ID at which the next batch starts. Not always returned. */
+        nextStartAt?: number
+    }
+    '/recent/newfeeds': {
+        /** A boolean, unlike the status of every other endpoint. */
+        status: boolean
+        /** List of feeds matching request */
+        feeds: Fixed<
+            Schemas['feeds_recent_new'][number],
+            {
+                /** Such as `confirmed`, `unconfirmed` or `pending`. */
+                status?: string
+            }
+        >[]
+    }
+    '/categories/list': {
+        /** All categories. Never null, although the spec allows it. */
+        feeds: podcastIndexApi.Category[]
+    }
+}
+
+// ---- Mapping ---------------------------------------------------------------
+
+/** A type from the spec with `FieldCorrections` applied at every level. */
+type Corrected<T> = T extends readonly (infer Item)[]
+    ? Corrected<Item>[]
+    : T extends object
+      ? {
+            [K in keyof T]: K extends keyof FieldCorrections
+                ? FieldCorrections[K]
+                : Corrected<T[K]>
+        }
+      : T
+
+/** The JSON body that the spec gives for a successful GET request. */
+type SpecResponse<Path extends keyof paths> = paths[Path] extends {
+    get: { responses: { 200: { content: { 'application/json': infer Body } } } }
+}
+    ? Body
+    : never
+
+/** `T` with the fields in `Fixes` replaced, as one object type. */
+type Fixed<T, Fixes> = Flatten<Omit<T, keyof Fixes> & Fixes>
+type Flatten<T> = { [K in keyof T]: T[K] }
+
+/**
+ * What a method resolves to. The spec marks no field as required, but the API
+ * always sends the top-level ones, so those are required here.
+ */
+type EndpointResponse<Path extends keyof paths> = Fixed<
+    Required<Corrected<SpecResponse<Path>>>,
+    Path extends keyof ResponseCorrections ? ResponseCorrections[Path] : {}
+>
 
 declare function podcastIndexApi(
     options: podcastIndexApi.PodcastIndexOptions,
 ): podcastIndexApi.PodcastIndexApi
 
 declare namespace podcastIndexApi {
-    /** Raw JSON body returned by an endpoint. See the Podcast Index API docs. */
+    /**
+     * Raw JSON body returned by `custom()`, which can call any endpoint. The
+     * named methods have a specific type instead.
+     */
     type PodcastIndexResponse = any
+
+    // Common shapes. Every field is optional, because which ones the API sends
+    // depends on the method and on the feed.
+
+    /**
+     * A podcast, with every field of the full record. Methods that return a list
+     * of podcasts send fewer fields.
+     */
+    type Podcast = Corrected<Schemas['feed_podcast']>
+    /**
+     * An episode, with the fields of both episode lists and single episodes.
+     * Each method sends some of them.
+     */
+    type Episode = Corrected<
+        Schemas['item_podcast'] & Schemas['episode_object']
+    >
+    /** How to send payments to a podcast or episode ("Value for Value"). */
+    type Value = Corrected<NonNullable<Schemas['value']>>
+    /** One recipient of a payment. */
+    type ValueDestination = Fixed<
+        Schemas['destination_v4v'],
+        {
+            /** Usually `node` or `lnaddress`, but copied from the feed as is. */
+            type?: string
+            /** Share of the payment that this recipient should receive. */
+            split?: number | null
+        }
+    >
+    /** A category from `categoriesList()`. */
+    type Category = Corrected<Schemas['feed_categories']>
+    /** A host, guest or other person credited on an episode. */
+    type Person = Corrected<Schemas['person']>
+    /** A link to a transcript of an episode. */
+    type Transcript = Corrected<Schemas['transcript']>
+    /** A highlighted part of an episode. */
+    type Soundbite = Corrected<NonNullable<Schemas['soundbite']>>
+    /** A link to a place where people discuss an episode. */
+    type SocialInteract = Fixed<
+        Omit<Schemas['socialInteract_item'], 'url'>,
+        {
+            /** URI of the root post or comment. */
+            uri?: string
+        }
+    >
 
     /**
      * The parts of `fetch` the client uses. The global `fetch` and undici's
@@ -88,40 +268,50 @@ declare namespace podcastIndexApi {
             val?: string,
             clean?: boolean,
             fullText?: boolean,
-        ): Promise<PodcastIndexResponse>
+        ): Promise<EndpointResponse<'/search/byterm'>>
         searchByTitle(
             q: string,
             val?: string,
             clean?: boolean,
             fullText?: boolean,
-        ): Promise<PodcastIndexResponse>
+        ): Promise<EndpointResponse<'/search/bytitle'>>
         searchEpisodesByPerson(
             q: string,
             fullText?: boolean,
-        ): Promise<PodcastIndexResponse>
+        ): Promise<EndpointResponse<'/search/byperson'>>
 
         // Podcasts
-        podcastsByFeedUrl(feedUrl: string): Promise<PodcastIndexResponse>
-        podcastsByFeedId(feedId: number): Promise<PodcastIndexResponse>
-        podcastsByFeedItunesId(itunesId: number): Promise<PodcastIndexResponse>
-        podcastsByGUID(guid: string): Promise<PodcastIndexResponse>
-        podcastsByTag(): Promise<PodcastIndexResponse>
+        podcastsByFeedUrl(
+            feedUrl: string,
+        ): Promise<EndpointResponse<'/podcasts/byfeedurl'>>
+        podcastsByFeedId(
+            feedId: number,
+        ): Promise<EndpointResponse<'/podcasts/byfeedid'>>
+        podcastsByFeedItunesId(
+            itunesId: number,
+        ): Promise<EndpointResponse<'/podcasts/byitunesid'>>
+        podcastsByGUID(
+            guid: string,
+        ): Promise<EndpointResponse<'/podcasts/byguid'>>
+        podcastsByTag(): Promise<EndpointResponse<'/podcasts/bytag'>>
         podcastsTrending(
             max?: number,
             since?: number | null,
             lang?: string | null,
             cat?: string | null,
             notcat?: string | null,
-        ): Promise<PodcastIndexResponse>
-        podcastsDead(): Promise<PodcastIndexResponse>
+        ): Promise<EndpointResponse<'/podcasts/trending'>>
+        podcastsDead(): Promise<EndpointResponse<'/podcasts/dead'>>
 
         // Add
         addByFeedUrl(
             feedUrl: string,
             chash?: string | null,
             itunesId?: number | null,
-        ): Promise<PodcastIndexResponse>
-        addByItunesId(itunesId: number): Promise<PodcastIndexResponse>
+        ): Promise<EndpointResponse<'/add/byfeedurl'>>
+        addByItunesId(
+            itunesId: number,
+        ): Promise<EndpointResponse<'/add/byitunesid'>>
 
         // Episodes
         episodesByFeedId(
@@ -129,30 +319,30 @@ declare namespace podcastIndexApi {
             since?: number | null,
             max?: number,
             fullText?: boolean,
-        ): Promise<PodcastIndexResponse>
+        ): Promise<EndpointResponse<'/episodes/byfeedid'>>
         episodesByFeedUrl(
             feedUrl: string,
             since?: number | null,
             max?: number,
             fullText?: boolean,
-        ): Promise<PodcastIndexResponse>
+        ): Promise<EndpointResponse<'/episodes/byfeedurl'>>
         episodesByItunesId(
             itunesId: number,
             since?: number | null,
             max?: number,
             fullText?: boolean,
-        ): Promise<PodcastIndexResponse>
+        ): Promise<EndpointResponse<'/episodes/byitunesid'>>
         episodesById(
             id: number,
             fullText?: boolean,
-        ): Promise<PodcastIndexResponse>
+        ): Promise<EndpointResponse<'/episodes/byid'>>
         episodesRandom(
             max?: number,
             lang?: string | null,
             cat?: string | null,
             notcat?: string | null,
             fullText?: boolean,
-        ): Promise<PodcastIndexResponse>
+        ): Promise<EndpointResponse<'/episodes/random'>>
 
         // Recent
         recentFeeds(
@@ -161,29 +351,39 @@ declare namespace podcastIndexApi {
             cat?: string | null,
             lang?: string | null,
             notcat?: string | null,
-        ): Promise<PodcastIndexResponse>
+        ): Promise<EndpointResponse<'/recent/feeds'>>
         recentEpisodes(
             max?: number,
             excludeString?: string | null,
             before?: number | null,
             fullText?: boolean,
-        ): Promise<PodcastIndexResponse>
+        ): Promise<EndpointResponse<'/recent/episodes'>>
         recentNewFeeds(
             max?: number,
             since?: number | null,
-        ): Promise<PodcastIndexResponse>
-        recentSoundbites(max?: number): Promise<PodcastIndexResponse>
+        ): Promise<EndpointResponse<'/recent/newfeeds'>>
+        recentSoundbites(
+            max?: number,
+        ): Promise<EndpointResponse<'/recent/soundbites'>>
 
         // Value
-        valueByFeedId(feedId: number): Promise<PodcastIndexResponse>
-        valueByFeedUrl(feedUrl: string): Promise<PodcastIndexResponse>
+        valueByFeedId(
+            feedId: number,
+        ): Promise<EndpointResponse<'/value/byfeedid'>>
+        valueByFeedUrl(
+            feedUrl: string,
+        ): Promise<EndpointResponse<'/value/byfeedurl'>>
 
         // Categories
-        categoriesList(): Promise<PodcastIndexResponse>
+        categoriesList(): Promise<EndpointResponse<'/categories/list'>>
 
         // Notify Hub
-        hubPubNotifyById(feedId: number): Promise<PodcastIndexResponse>
-        hubPubNotifyByUrl(feedUrl: string): Promise<PodcastIndexResponse>
+        hubPubNotifyById(
+            feedId: number,
+        ): Promise<EndpointResponse<'/hub/pubnotify'>>
+        hubPubNotifyByUrl(
+            feedUrl: string,
+        ): Promise<EndpointResponse<'/hub/pubnotify'>>
     }
 }
 

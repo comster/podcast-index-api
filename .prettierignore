@@ -1,3 +1,5 @@
 coverage
 package-lock.json
 package.json
+api-types.d.ts
+spec

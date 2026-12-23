@@ -123,6 +123,28 @@ Methods resolve to the **raw JSON returned by the Podcast Index API** — the li
 }
 ```
 
+### Lookups that find nothing
+
+These methods **resolve with an empty array in place of the object** when nothing matches, because that is what the API returns:
+
+| Method                                                         | When nothing matches |
+| -------------------------------------------------------------- | -------------------- |
+| `podcastsByFeedId`, `podcastsByFeedItunesId`, `podcastsByGUID` | `feed: []`           |
+| `episodesById`                                                 | `episode: []`        |
+
+An empty array is truthy, so check for it with `Array.isArray`:
+
+```js
+const { feed } = await api.podcastsByFeedId(75075)
+if (Array.isArray(feed)) {
+    console.log('No such podcast')
+} else {
+    console.log(feed.title)
+}
+```
+
+`podcastsByFeedUrl`, `episodesByFeedUrl`, `valueByFeedId` and `valueByFeedUrl` reject instead. See [Error handling](#error-handling). Other methods that return a list resolve with an empty list.
+
 ## Error handling
 
 When a request fails, the method **rejects with a `PodcastIndexError`**, a real `Error` subclass. A request fails when:
@@ -164,14 +186,28 @@ For a limit of `fetch` itself, `err.cause.cause` is the error that `fetch` threw
 
 ## TypeScript
 
-Type declarations ship with the package (`index.d.ts`) — no `@types` package needed. You get autocomplete for every method and its parameters out of the box.
+Type declarations ship with the package — no `@types` package needed. You get autocomplete for every method, its parameters and its response, with the API's own field descriptions.
 
 ```ts
 import podcastIndexApi from 'podcast-index-api' // needs esModuleInterop
 // or: import podcastIndexApi = require('podcast-index-api')
+import type { Podcast } from 'podcast-index-api'
 
 const api = podcastIndexApi({ key, secret, userAgent })
+
+const { feeds } = await api.searchByTerm('batman')
+const titles = feeds.map((feed: Podcast) => feed.title)
 ```
+
+These names are exported for the common shapes: `Podcast`, `Episode`, `Value`, `ValueDestination`, `Category`, `Person`, `Transcript`, `Soundbite` and `SocialInteract`.
+
+The response types are generated from the [official API spec](https://podcastindex-org.github.io/docs-api/) and corrected where the live API differs. Things to know:
+
+- The top-level fields of a response are always there, except `nextStartAt` from `podcastsByTag`. The fields of a podcast or episode are optional, because the API doesn't send all of them for every feed or from every method.
+- The [lookups that can find nothing](#lookups-that-find-nothing) are typed as the object or `[]`, so you have to check before you use the result.
+- Fields that the API sends but the spec doesn't list are not in the types.
+- `custom()` resolves to `any`, because it can call any endpoint.
+- The library does not check responses against the types at runtime.
 
 ## Functions
 
@@ -230,6 +266,7 @@ v3.0.0 is not released yet. Breaking changes so far:
 - **Every failed request rejects with a `PodcastIndexError`.** In v2, a 401, 429 or 503 with a JSON body resolved like a success, and a network failure rejected with a plain `TypeError`. See [Error handling](#error-handling).
 - **Requests time out after 30 seconds.** Set `timeoutMs` to change this. See [Timeouts](#timeouts).
 - **`api(path)` resolves for every HTTP response**, with `body` as text when it is not JSON. In v2 it rejected in that case.
+- **TypeScript: named methods resolve to typed responses.** In v2 they resolved to `any`, so the compiler may now report code that it accepted before. See [TypeScript](#typescript).
 
 ## Migrating to v2
 

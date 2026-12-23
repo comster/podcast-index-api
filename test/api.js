@@ -37,6 +37,10 @@ const RECENT_FEEDS_COUNT = 3
 const RECENT_EPISODES_COUNT = 3
 const RECENT_EPISODES_EXCLUDE = 'news'
 const FEED_GUID = '9d783600-a77f-5c77-9042-0d9f3280465e'
+const FEED_ID_NOT_FOUND = 999999999
+const FEED_ITUNES_ID_NOT_FOUND = 9999999999
+const FEED_GUID_NOT_FOUND = '3f1c2b7e-0d4a-5c11-8a77-c0ffee123456'
+const EPISODE_ID_NOT_FOUND = 999999999999
 
 test('Custom', live, async () => {
     const results = await api.custom('search/byterm', {
@@ -134,13 +138,34 @@ test('Episodes By Feed iTunes ID', live, async () => {
 
 test('Episodes By ID', live, async () => {
     const results = await api.episodesById(EPISODE_ID)
-    // assert.equal(results.query, EPISODE_ID.toString())
+    // the top-level id is a string, although the spec says it is a number
+    assert.equal(results.id, EPISODE_ID.toString())
     assert.equal(results.episode.id, EPISODE_ID)
+})
+
+// Lookups by ID that find nothing succeed, with an empty array for the object
+test('Lookups by ID not found', live, async () => {
+    const byId = await api.podcastsByFeedId(FEED_ID_NOT_FOUND)
+    assert.equal(byId.status, 'true')
+    assert.deepEqual(byId.feed, [])
+
+    const byItunesId = await api.podcastsByFeedItunesId(
+        FEED_ITUNES_ID_NOT_FOUND,
+    )
+    assert.deepEqual(byItunesId.feed, [])
+
+    const byGuid = await api.podcastsByGUID(FEED_GUID_NOT_FOUND)
+    assert.deepEqual(byGuid.feed, [])
+    assert.ok(!('id' in byGuid.query))
+
+    const episode = await api.episodesById(EPISODE_ID_NOT_FOUND)
+    assert.deepEqual(episode.episode, [])
 })
 
 test('Episodes random', live, async () => {
     const results = await api.episodesRandom(2)
-    // assert.equal(results.query, EPISODE_ID.toString())
+    // the API echoes max as a string when it is sent
+    assert.equal(results.max, '2')
     assert.equal(results.count, 2)
     assert.equal(results.episodes.length, 2)
 })
@@ -243,6 +268,20 @@ test('Recent New Feeds', live, async () => {
     const results = await api.recentNewFeeds()
     // recent/newfeeds returns status as a boolean, unlike other endpoints
     assert.equal(results.status, true)
+})
+
+test('Echoed since and max', live, async () => {
+    const since = Math.floor(Date.now() / 1000) - 24 * 60 * 60
+    const trending = await api.podcastsTrending(3, since)
+    assert.equal(trending.since, since.toString())
+
+    const recent = await api.recentFeeds(3, since)
+    assert.equal(recent.since, since.toString())
+    assert.equal(recent.max, '3')
+
+    const defaults = await api.recentFeeds(null)
+    assert.equal(defaults.since, null)
+    assert.equal(defaults.max, null)
 })
 
 test('Recent soundbites', live, async () => {
