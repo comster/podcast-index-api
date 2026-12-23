@@ -50,10 +50,7 @@ Jest runs everything under `test/`:
   Node 22 and 24, on pushes to `master` and on pull requests. It passes the API
   secrets to `npm test`, so when they are configured CI also runs the live
   suite and can fail on API outages or data drift that the offline gate misses.
-- `.gitlab-ci.yml` is a legacy pipeline: its `test` job uses Node 24 only and
-  `allow_failure: true`, and its `deploy` job runs `npm publish` on every
-  non-tag push to any branch. **Do not push to a GitLab remote**; publishing is
-  a maintainer action.
+- Publishing to npm is a maintainer action.
 
 ## Layout
 
@@ -66,5 +63,5 @@ Jest runs everything under `test/`:
 - `package.json`: scripts, `engines`, and the `files` allowlist; add any new
   file that must ship in the npm package there
 - `.prettierrc.json` / `.prettierignore`: formatting config
-- `.github/workflows/ci.yml`, `.gitlab-ci.yml`: CI (see above)
+- `.github/workflows/ci.yml`: CI (see above)
 - `license`: MIT license
