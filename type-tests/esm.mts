@@ -120,10 +120,13 @@ expectTrue<Equal<Query<'episodesByFeedUrl'>, string>>()
 expectTrue<Equal<Query<'episodesByItunesId'>, number>>()
 
 expectTrue<Equal<Result<'episodesRandom'>['max'], number | string>>()
-expectTrue<Equal<Result<'recentEpisodes'>['max'], number | string>>()
+expectTrue<Equal<Result<'recentEpisodes'>['max'], string>>()
 expectTrue<Equal<Result<'recentFeeds'>['max'], number | string | null>>()
 expectTrue<Equal<Result<'recentFeeds'>['since'], number | string | null>>()
 expectTrue<Equal<Result<'podcastsTrending'>['since'], number | string>>()
+// These two echo `max` as a number, as the spec says
+expectTrue<Equal<Result<'podcastsTrending'>['max'], number | null>>()
+expectTrue<Equal<Result<'recentNewFeeds'>['max'], number | null>>()
 
 expectTrue<Equal<Result<'recentNewFeeds'>['status'], boolean>>()
 expectTrue<Equal<Result<'categoriesList'>['feeds'], Category[]>>()
@@ -146,6 +149,10 @@ expectTrue<Equal<ValueDestination['split'], number | null | undefined>>()
 expectTrue<Equal<ValueDestination['type'], string | undefined>>()
 expectTrue<Equal<NonNullable<Value['model']>['type'], string | undefined>>()
 expectTrue<Equal<Podcast['generator'], string | null | undefined>>()
+expectTrue<Equal<Podcast['podcastGuid'], string | null | undefined>>()
+expectTrue<
+    Equal<(typeof feeds)[number]['podcastGuid'], string | null | undefined>
+>()
 expectTrue<
     Equal<
         Result<'recentNewFeeds'>['feeds'][number]['status'],
@@ -189,6 +196,36 @@ use(undefined, (await api.episodesByFeedUrl('https://example.com')).items[0])
 use(undefined, (await api.episodesByItunesId(1441923632)).items[0])
 use(undefined, (await api.episodesRandom()).episodes[0])
 use(undefined, (await api.recentEpisodes()).items[0])
+use(undefined, (await api.episodesByFeedId(75075)).liveItems[0])
+
+/** The fields of what a list method returns that an exported type lacks. */
+type Missing<Item, Exported> = Exclude<keyof Item, keyof Exported>
+type FeedOf<Name extends keyof PodcastIndexApi> =
+    Result<Name> extends { feeds: (infer Feed)[] } ? Feed : never
+type ItemOf<Name extends keyof PodcastIndexApi> =
+    Result<Name> extends { items: (infer Item)[] } ? Item : never
+expectTrue<
+    IsNever<
+        | Missing<FeedOf<'searchByTerm'>, Podcast>
+        | Missing<FeedOf<'searchByTitle'>, Podcast>
+        | Missing<FeedOf<'podcastsByTag'>, Podcast>
+        | Missing<FeedOf<'podcastsTrending'>, Podcast>
+        | Missing<FeedOf<'podcastsDead'>, Podcast>
+        | Missing<FeedOf<'recentFeeds'>, Podcast>
+        | Missing<FeedOf<'recentNewFeeds'>, Podcast>
+    >
+>()
+expectTrue<
+    IsNever<
+        | Missing<ItemOf<'searchEpisodesByPerson'>, Episode>
+        | Missing<ItemOf<'episodesByFeedId'>, Episode>
+        | Missing<ItemOf<'episodesByFeedUrl'>, Episode>
+        | Missing<ItemOf<'episodesByItunesId'>, Episode>
+        | Missing<ItemOf<'recentEpisodes'>, Episode>
+        | Missing<Result<'episodesRandom'>['episodes'][number], Episode>
+        | Missing<Result<'episodesByFeedId'>['liveItems'][number], Episode>
+    >
+>()
 
 declare const someEpisode: Episode
 const persons: Person[] | null | undefined = someEpisode.persons

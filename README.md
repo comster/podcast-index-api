@@ -143,7 +143,7 @@ if (Array.isArray(feed)) {
 }
 ```
 
-`podcastsByFeedUrl`, `episodesByFeedUrl`, `valueByFeedId` and `valueByFeedUrl` reject instead. See [Error handling](#error-handling). Other methods that return a list resolve with an empty list.
+`podcastsByFeedUrl`, `episodesByFeedUrl`, `valueByFeedId` and `valueByFeedUrl` reject instead. The two value methods also reject when the feed exists but has no value block. See [Error handling](#error-handling). Other methods that return a list resolve with an empty list.
 
 ## Error handling
 

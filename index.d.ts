@@ -14,12 +14,18 @@ type Schemas = components['schemas']
 // Where the live API differs from the spec, as checked on 2026-12-23 against
 // spec 1.12.1. Correct the types here, never in api-types.d.ts.
 
-/** Corrections to a field wherever a field of that name appears. */
+/**
+ * Corrections to a field wherever a field of that name appears. The `type` of a
+ * transcript and the `protocol` of a social link need none: the API turns other
+ * values into one from the spec, such as `application/x-subrip` into
+ * `application/srt`, and `atproto` into `activitypub`.
+ */
 interface FieldCorrections {
     // The spec describes no keys, which generates an object without any
     categories: Record<string, string> | null
     // Not nullable in the spec
     generator: string | null
+    podcastGuid: string | null
     // `type` is copied from the feed, so it can be anything, not only the values
     // in the spec
     model: Fixed<Schemas['model_v4v'], { type?: string }>
@@ -69,15 +75,21 @@ interface ResponseCorrections {
         since: number | string
     }
     '/episodes/random': {
-        /** A string when `max` was passed to the request, else a number. */
+        /**
+         * The `max` sent to the API, as a string. The client sends its default
+         * when you pass none. It is a number only when `max` was `null`.
+         */
         max: number | string
     }
     '/recent/episodes': {
-        /** A string when `max` was passed to the request, else a number. */
-        max: number | string
+        /** The `max` that the API used, always as a string. */
+        max: string
     }
     '/recent/feeds': {
-        /** A string when `max` was passed to the request, else null. */
+        /**
+         * The `max` sent to the API, as a string. The client sends its default
+         * when you pass none. It is null only when `max` was `null`.
+         */
         max: number | string | null
         /** A string when `since` was passed to the request. */
         since: number | string | null
@@ -125,6 +137,18 @@ type SpecResponse<Path extends keyof paths> = paths[Path] extends {
     ? Body
     : never
 
+/**
+ * One object type with the fields of every type in a list. The first type that
+ * has a field defines it. A plain intersection would declare shared fields more
+ * than once, and editors would repeat their descriptions.
+ */
+type Merged<Types extends unknown[]> = Types extends [
+    infer First,
+    ...infer Rest,
+]
+    ? First & Omit<Merged<Rest>, keyof First>
+    : {}
+
 /** `T` with the fields in `Fixes` replaced, as one object type. */
 type Fixed<T, Fixes> = Flatten<Omit<T, keyof Fixes> & Fixes>
 type Flatten<T> = { [K in keyof T]: T[K] }
@@ -153,16 +177,36 @@ declare namespace podcastIndexApi {
     // depends on the method and on the feed.
 
     /**
-     * A podcast, with every field of the full record. Methods that return a list
-     * of podcasts send fewer fields.
+     * A podcast, with the fields of both the full record and the lists of
+     * podcasts. Each method sends some of them.
      */
-    type Podcast = Corrected<Schemas['feed_podcast']>
+    type Podcast = Corrected<
+        Merged<
+            [
+                Schemas['feed_podcast'],
+                Schemas['feed_search'],
+                Schemas['feed_bytag'],
+                Schemas['feed_trending'],
+                Schemas['feed_dead'],
+                Schemas['feeds_recent'][number],
+                ResponseCorrections['/recent/newfeeds']['feeds'][number],
+            ]
+        >
+    >
     /**
-     * An episode, with the fields of both episode lists and single episodes.
-     * Each method sends some of them.
+     * An episode, with the fields of single episodes, episode lists and live
+     * items. Each method sends some of them.
      */
     type Episode = Corrected<
-        Schemas['item_podcast'] & Schemas['episode_object']
+        Merged<
+            [
+                Schemas['item_podcast'],
+                Schemas['episode_object'],
+                Schemas['item_search_byperson'],
+                Schemas['item_podcast_random'],
+                Schemas['liveitem_podcast'],
+            ]
+        >
     >
     /** How to send payments to a podcast or episode ("Value for Value"). */
     type Value = Corrected<NonNullable<Schemas['value']>>

@@ -274,6 +274,9 @@ test('Echoed since and max', live, async () => {
     const since = Math.floor(Date.now() / 1000) - 24 * 60 * 60
     const trending = await api.podcastsTrending(3, since)
     assert.equal(trending.since, since.toString())
+    // unlike the other lists, these two echo max as a number
+    assert.equal(trending.max, 3)
+    assert.equal((await api.recentNewFeeds(3)).max, 3)
 
     const recent = await api.recentFeeds(3, since)
     assert.equal(recent.since, since.toString())
@@ -282,6 +285,8 @@ test('Echoed since and max', live, async () => {
     const defaults = await api.recentFeeds(null)
     assert.equal(defaults.since, null)
     assert.equal(defaults.max, null)
+    assert.equal((await api.episodesRandom()).max, '1')
+    assert.equal((await api.recentEpisodes()).max, '10')
 })
 
 test('Recent soundbites', live, async () => {
@@ -301,6 +306,21 @@ test('Value By Feed ID', live, async () => {
     const results = await api.valueByFeedId(FEED_ID_VALUE)
     assert.equal(results.query.id, FEED_ID_VALUE.toString())
     assert.ok('value' in results)
+})
+
+test('Value not found', live, async () => {
+    // Also for a feed that exists but has no value block
+    const noValueBlock = {
+        name: 'PodcastIndexError',
+        code: 400,
+        message: 'This feed has no value block.',
+    }
+    await assert.rejects(api.valueByFeedId(FEED_ID), noValueBlock)
+    await assert.rejects(api.valueByFeedUrl(FEED_URL), noValueBlock)
+
+    const notFound = { name: 'PodcastIndexError', code: 400 }
+    await assert.rejects(api.valueByFeedId(FEED_ID_NOT_FOUND), notFound)
+    await assert.rejects(api.valueByFeedUrl(FEED_URL_NOT_FOUND), notFound)
 })
 
 test('Categories list', live, async () => {
