@@ -6,13 +6,15 @@
 
 const fs = require('node:fs')
 const path = require('node:path')
-const { default: openapiTS, astToString } = require('openapi-typescript')
 
 const SPEC_URL = 'https://podcastindex-org.github.io/docs-api/pi_api.json'
 const SPEC_FILE = path.join(__dirname, '../spec/pi_api.json')
 const TYPES_FILE = path.join(__dirname, '../api-types.d.ts')
 
 const SCHEMA_REF = '#/components/schemas/'
+
+// A failure that its message explains, so that no stack trace is needed
+class ExpectedError extends Error {}
 
 const header = (spec) => `/**
  * GENERATED FILE, DO NOT EDIT. Run \`npm run types:generate\` instead.
@@ -83,6 +85,23 @@ const dropUnusedComponents = (spec) => {
     }
 }
 
+// The spec points the title and link of most episodes at the schemas for those of
+// the feed, so they would be described as the feed's. Describe the episode's.
+const describeEpisodes = (spec) => {
+    const { title_episode } = spec.components.schemas
+    walk(spec, ({ type, properties }) => {
+        // Only episodes have an enclosure
+        if (type !== 'object' || !properties?.enclosureUrl) return
+        const { title, link } = properties
+        if (title?.$ref === `${SCHEMA_REF}title_feed`) {
+            title.description = title_episode.description
+        }
+        if (link?.$ref === `${SCHEMA_REF}link_feed`) {
+            link.description = 'The item-level link in the feed\n'
+        }
+    })
+}
+
 // The spec describes a field on the shared schema that the field refers to, where
 // editors don't look. Move each description to the fields that use the schema, so
 // that hovering over `feed.title` shows it.
@@ -103,9 +122,13 @@ const moveDescriptions = (spec) => {
 }
 
 const generate = async (specText) => {
+    // Not require(): the CommonJS build needs Node 22.12
+    const { default: openapiTS, astToString } =
+        await import('openapi-typescript')
     const spec = JSON.parse(specText)
     dropPaths(spec)
     dropUnusedComponents(spec)
+    describeEpisodes(spec)
     moveDescriptions(spec)
     return header(spec) + astToString(await openapiTS(spec))
 }
@@ -115,14 +138,14 @@ const download = async () => {
         signal: AbortSignal.timeout(30000),
     })
     if (!response.ok) {
-        throw new Error(`${SPEC_URL} returned HTTP ${response.status}`)
+        throw new ExpectedError(`${SPEC_URL} returned HTTP ${response.status}`)
     }
     return response.text()
 }
 
 const main = async (mode) => {
     if (![undefined, '--check', '--update'].includes(mode)) {
-        throw new Error(`Unknown option: ${mode}`)
+        throw new ExpectedError(`Unknown option: ${mode}`)
     }
     const specText =
         mode === '--update'
@@ -132,7 +155,7 @@ const main = async (mode) => {
 
     if (mode === '--check') {
         if (fs.readFileSync(TYPES_FILE, 'utf8') !== types) {
-            throw new Error(
+            throw new ExpectedError(
                 'api-types.d.ts does not match spec/pi_api.json. Run `npm run types:generate`.',
             )
         }
@@ -144,6 +167,7 @@ const main = async (mode) => {
 }
 
 main(process.argv[2]).catch((err) => {
-    console.error(err.message)
+    // The whole error, because fetch only gives the reason in `cause`
+    console.error(err instanceof ExpectedError ? err.message : err)
     process.exitCode = 1
 })

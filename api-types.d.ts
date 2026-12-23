@@ -1448,7 +1448,7 @@ export interface components {
             id?: components["schemas"]["id_episode"];
             /** @description Name of the episode */
             title?: components["schemas"]["title_episode"];
-            /** @description The channel-level link in the feed */
+            /** @description The item-level link in the feed */
             link?: components["schemas"]["link_feed"];
             /**
              * @description The item-level description of the episode.
@@ -2413,9 +2413,9 @@ export interface components {
         liveitem_podcast: {
             /** @description The internal PodcastIndex.org episode ID. */
             id?: components["schemas"]["id_episode"];
-            /** @description Name of the feed */
+            /** @description Name of the episode */
             title?: components["schemas"]["title_feed"];
-            /** @description The channel-level link in the feed */
+            /** @description The item-level link in the feed */
             link?: components["schemas"]["link_feed"];
             /**
              * @description The item-level description of the episode.
@@ -2626,9 +2626,9 @@ export interface components {
         item_podcast: {
             /** @description The internal PodcastIndex.org episode ID. */
             id?: components["schemas"]["id_episode"];
-            /** @description Name of the feed */
+            /** @description Name of the episode */
             title?: components["schemas"]["title_feed"];
-            /** @description The channel-level link in the feed */
+            /** @description The item-level link in the feed */
             link?: components["schemas"]["link_feed"];
             /**
              * @description The item-level description of the episode.
@@ -2761,9 +2761,9 @@ export interface components {
         item_itunesId: {
             /** @description The internal PodcastIndex.org episode ID. */
             id?: components["schemas"]["id_episode"];
-            /** @description Name of the feed */
+            /** @description Name of the episode */
             title?: components["schemas"]["title_feed"];
-            /** @description The channel-level link in the feed */
+            /** @description The item-level link in the feed */
             link?: components["schemas"]["link_feed"];
             /**
              * @description The item-level description of the episode.
@@ -2873,9 +2873,9 @@ export interface components {
         episode_object: {
             /** @description The internal PodcastIndex.org episode ID. */
             id?: components["schemas"]["id_episode"];
-            /** @description Name of the feed */
+            /** @description Name of the episode */
             title?: components["schemas"]["title_feed"];
-            /** @description The channel-level link in the feed */
+            /** @description The item-level link in the feed */
             link?: components["schemas"]["link_feed"];
             /**
              * @description The item-level description of the episode.
@@ -2979,9 +2979,9 @@ export interface components {
         item_podcast_live: {
             /** @description The internal PodcastIndex.org episode ID. */
             id?: components["schemas"]["id_episode"];
-            /** @description Name of the feed */
+            /** @description Name of the episode */
             title?: components["schemas"]["title_feed"];
-            /** @description The channel-level link in the feed */
+            /** @description The item-level link in the feed */
             link?: components["schemas"]["link_feed"];
             /** @description The unique identifier for the episode */
             guid?: components["schemas"]["guid"];
@@ -3037,9 +3037,9 @@ export interface components {
         item_podcast_random: {
             /** @description The internal PodcastIndex.org episode ID. */
             id?: components["schemas"]["id_episode"];
-            /** @description Name of the feed */
+            /** @description Name of the episode */
             title?: components["schemas"]["title_feed"];
-            /** @description The channel-level link in the feed */
+            /** @description The item-level link in the feed */
             link?: components["schemas"]["link_feed"];
             /**
              * @description The item-level description of the episode.
@@ -3110,9 +3110,9 @@ export interface components {
         item_podcast_recent: {
             /** @description The internal PodcastIndex.org episode ID. */
             id?: components["schemas"]["id_episode"];
-            /** @description Name of the feed */
+            /** @description Name of the episode */
             title?: components["schemas"]["title_feed"];
-            /** @description The channel-level link in the feed */
+            /** @description The item-level link in the feed */
             link?: components["schemas"]["link_feed"];
             /**
              * @description The item-level description of the episode.
