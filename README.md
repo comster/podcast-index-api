@@ -50,10 +50,38 @@ main().catch(console.error)
 | `key`       | yes      | Your API key.                                                                                                                                             |
 | `secret`    | yes      | Your API secret.                                                                                                                                          |
 | `userAgent` | yes      | Identifies your app.                                                                                                                                      |
-| `timeoutMs` | no       | How long to wait for a complete response, as a whole number of milliseconds. Defaults to `30000`; `0` disables the timeout.                               |
+| `timeoutMs` | no       | How long to wait for a complete response, as a whole number of milliseconds. Defaults to `30000`; `0` turns this limit off. See [Timeouts](#timeouts).    |
 | `fetch`     | no       | Replaces the global `fetch`, for example to go through a proxy or to stub requests in tests. It must honor the `signal` it is given for timeouts to work. |
 
-The factory throws if a required option is missing or `timeoutMs` is invalid.
+The factory throws if a required option is missing or an option is invalid.
+
+### Timeouts
+
+`timeoutMs` limits the whole request. Node's built-in `fetch` also has limits of its own, which apply even when `timeoutMs` is `0` or higher than they are:
+
+- 10 seconds to connect
+- 300 seconds to receive the response headers
+- 300 seconds between two chunks of the body
+
+To change those, pass a `fetch` that uses your own [undici](https://undici.nodejs.org/) dispatcher:
+
+```js
+const { Agent, fetch } = require('undici') // npm install undici
+
+const dispatcher = new Agent({
+    connect: { timeout: 60_000 },
+    headersTimeout: 0, // no limit
+    bodyTimeout: 0, // no limit
+})
+
+const api = podcastIndexApi({
+    key,
+    secret,
+    userAgent,
+    timeoutMs: 600_000,
+    fetch: (url, init) => fetch(url, { ...init, dispatcher }),
+})
+```
 
 ### ESM / `import`
 
@@ -99,7 +127,7 @@ Methods resolve to the **raw JSON returned by the Podcast Index API** — the li
 
 When a request fails, the method **rejects with a `PodcastIndexError`**, a real `Error` subclass. A request fails when:
 
-- the HTTP status is not 2xx
+- the HTTP status is 400 or higher
 - the body has `status: "false"` (or `false`), which the API can send with HTTP 200 when nothing matches
 - the body is empty or not JSON
 - no complete response arrives, because of a network failure or a timeout
@@ -115,20 +143,22 @@ try {
         console.error(err.message) // e.g. "Feed url not found."
         console.error(err.code) // HTTP status code, e.g. 400
         console.error(err.body) // parsed JSON error payload, when available
-        console.error(err.cause) // original error, for network failures and timeouts
+        console.error(err.cause) // underlying error, for network failures and timeouts
     }
 }
 ```
 
-`message` is the API's own description when there is one, then the plain-text body, then `Request failed.`
+`message` is the API's own description when there is one, then the first line of a plain-text body, then `Request failed.` The rest of a plain-text body is left out because the API can repeat your key and request signature in it. To see all of it, use `api(path)`, and take care not to log it.
 
 `code` is `undefined` when no complete response arrived. To tell a timeout from another network failure, check the cause:
 
 ```js
 if (err.cause?.name === 'TimeoutError') {
-    // took longer than timeoutMs
+    // took longer than timeoutMs, or than a limit of fetch itself
 }
 ```
+
+For a limit of `fetch` itself, `err.cause.cause` is the error that `fetch` threw.
 
 > The low-level `api(path)` method does **not** reject on API errors. It resolves with `{ statusCode, body }` for every HTTP response, with `body` as text when it is not JSON, and rejects only when no complete response arrived. Use the named methods (or `custom`) for normal use.
 
@@ -184,12 +214,29 @@ const api = podcastIndexApi({ key, secret, userAgent })
     - `addByFeedUrl(feedUrl: String, chash: String, itunesId: Number)`
     - `addByItunesId(itunesId: Number)`
 
+## Migrating to v3
+
+v3.0.0 is not released yet. Breaking changes so far:
+
+- **The factory takes one options object.** Positional arguments throw a `TypeError`.
+
+    ```js
+    // v2
+    const api = podcastIndexApi(key, secret, userAgent)
+    // v3
+    const api = podcastIndexApi({ key, secret, userAgent })
+    ```
+
+- **Every failed request rejects with a `PodcastIndexError`.** In v2, a 401, 429 or 503 with a JSON body resolved like a success, and a network failure rejected with a plain `TypeError`. See [Error handling](#error-handling).
+- **Requests time out after 30 seconds.** Set `timeoutMs` to change this. See [Timeouts](#timeouts).
+- **`api(path)` resolves for every HTTP response**, with `body` as text when it is not JSON. In v2 it rejected in that case.
+
 ## Migrating to v2
 
 v2.0.0 modernized the library. Breaking changes:
 
 - **Node.js >= 22 is required.** The library now uses the built-in `fetch`; the `got` dependency was removed, so there are zero runtime dependencies.
-- **A User-Agent is now required.** It used to be optional with a built-in default, but the API now blocks that default — pass your own as the third argument.
+- **A User-Agent is now required.** It used to be optional with a built-in default, but the API now blocks that default, so pass your own. In v2 it is the third argument; from v3 on it is the `userAgent` option.
 - **Errors are now `PodcastIndexError` instances** (still carrying `.code` and `.message`, now also `.body`). Existing code that catches errors and reads `err.code` / `err.message` keeps working.
 
 See the [CHANGELOG](./CHANGELOG.md) for full details.

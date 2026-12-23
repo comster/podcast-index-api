@@ -6,8 +6,8 @@ const querystring = require('querystring')
 //
 
 // Error thrown for a failed API request. Carries the HTTP `code` (undefined when
-// no full response arrived), the parsed `body` when the server sent JSON, and the
-// original error as `cause` for network failures and timeouts.
+// no full response arrived), the parsed `body` when the server sent JSON, and a
+// `cause`: the original error for network failures, a TimeoutError for timeouts.
 class PodcastIndexError extends Error {
     constructor(message, code, body, options) {
         super(message, options)
@@ -22,6 +22,14 @@ const BASE_API_URL = 'https://api.podcastindex.org/api/1.0/'
 const DEFAULT_TIMEOUT_MS = 30000
 // Node's timers overflow above this and fire almost immediately
 const MAX_TIMEOUT_MS = 2 ** 31 - 1
+// Timeouts of the transport itself: Node's built-in fetch has limits of its own,
+// such as 10 seconds to connect, whatever `timeoutMs` says
+const TRANSPORT_TIMEOUT_CODES = [
+    'ETIMEDOUT',
+    'UND_ERR_CONNECT_TIMEOUT',
+    'UND_ERR_HEADERS_TIMEOUT',
+    'UND_ERR_BODY_TIMEOUT',
+]
 
 const PATH_SEARCH_BY_TERM = 'search/byterm'
 const PATH_SEARCH_BY_TITLE = 'search/bytitle'
@@ -62,16 +70,41 @@ const qs = (o) => {
 // Return the body of a successful response, or throw a predictable error. The API
 // can report a failure with HTTP 200, so check the body's own status as well.
 const withResponse = ({ statusCode, body, isJson }) => {
-    const httpOk = statusCode >= 200 && statusCode < 300
+    // The API documents a JSON 302 as a success of the add endpoints
+    const httpOk = statusCode >= 200 && statusCode < 400
     const status = body?.status
     if (httpOk && isJson && status !== 'false' && status !== false) return body
 
-    // Auth/WAF errors come back as plain text or HTML instead of JSON
-    const message = isJson ? body?.description : body
+    // Auth/WAF errors come back as plain text or HTML instead of JSON. Use only the
+    // first line: the API can echo the key and signature further down.
+    const message = isJson
+        ? body?.description
+        : body.trim().split(/\r?\n/, 1)[0]
     throw new PodcastIndexError(
         message || 'Request failed.',
         statusCode,
         isJson ? body : undefined,
+    )
+}
+
+const timeoutError = (message, cause) =>
+    new PodcastIndexError(message, undefined, undefined, {
+        cause: new DOMException(message, { name: 'TimeoutError', cause }),
+    })
+
+// Turn whatever the transport threw into a predictable error
+const transportError = (err) => {
+    const code = err?.cause?.code
+    if (TRANSPORT_TIMEOUT_CODES.includes(code)) {
+        return timeoutError(`Request timed out (${code}).`, err)
+    }
+    // The built-in fetch only says "fetch failed"; its cause says why
+    const reason = code || err?.cause?.message || err?.message || String(err)
+    return new PodcastIndexError(
+        `Network error: ${reason}`,
+        undefined,
+        undefined,
+        { cause: err },
     )
 }
 
@@ -103,53 +136,56 @@ module.exports = (options) => {
         timeoutMs > MAX_TIMEOUT_MS
     ) {
         throw new RangeError(
-            `timeoutMs must be an integer from 0 to ${MAX_TIMEOUT_MS} (0 disables the timeout)`,
+            `timeoutMs must be an integer from 0 to ${MAX_TIMEOUT_MS} (0 turns this limit off)`,
+        )
+    }
+    if (customFetch !== undefined && typeof customFetch !== 'function') {
+        throw new TypeError('fetch must be a function')
+    }
+    try {
+        new Headers({ 'User-Agent': userAgent, 'X-Auth-Key': key })
+    } catch {
+        // Don't pass the original on: its message can contain the key
+        throw new TypeError(
+            'key and userAgent must be valid HTTP header values (no line breaks, emoji or other non-Latin-1 characters)',
         )
     }
 
     // Signed request against the API. Resolves for every HTTP response, with the
     // body as text when it isn't JSON. Rejects only when no full response arrived.
     const request = async (path) => {
+        const url = BASE_API_URL + path
         const dt = new Date().getTime() / 1000
-        const signal = timeoutMs ? AbortSignal.timeout(timeoutMs) : undefined
+        const headers = {
+            'User-Agent': userAgent,
+            'X-Auth-Date': String(dt),
+            'X-Auth-Key': key,
+            Authorization: crypto
+                .createHash('sha1')
+                .update(key + secret + dt)
+                .digest('hex'),
+        }
         // Look up the global on each request so replacing it later still works
-        const send = customFetch || fetch
+        const send = customFetch ?? fetch
+        // Not AbortSignal.timeout(): its timer doesn't keep the process alive, so
+        // the process could exit with the request still pending
+        const controller = timeoutMs ? new AbortController() : undefined
+        const timer =
+            controller && setTimeout(() => controller.abort(), timeoutMs)
         let statusCode, text
         try {
-            const response = await send(BASE_API_URL + path, {
-                headers: {
-                    'User-Agent': userAgent,
-                    'X-Auth-Date': String(dt),
-                    'X-Auth-Key': key,
-                    Authorization: crypto
-                        .createHash('sha1')
-                        .update(key + secret + dt)
-                        .digest('hex'),
-                },
-                signal,
+            const response = await send(url, {
+                headers,
+                signal: controller?.signal,
             })
             statusCode = response.status
             text = await response.text()
         } catch (err) {
-            if (signal?.aborted) {
-                // Some fetch implementations throw their own AbortError, so
-                // use the signal's reason: it is always a TimeoutError
-                throw new PodcastIndexError(
-                    `Request timed out after ${timeoutMs} ms.`,
-                    undefined,
-                    undefined,
-                    { cause: signal.reason },
-                )
-            }
-            // The built-in fetch only says "fetch failed"; its cause says why
-            const reason =
-                err?.cause?.code || err?.cause?.message || err?.message
-            throw new PodcastIndexError(
-                `Network error: ${reason}`,
-                undefined,
-                undefined,
-                { cause: err },
-            )
+            throw controller?.signal.aborted
+                ? timeoutError(`Request timed out after ${timeoutMs} ms.`, err)
+                : transportError(err)
+        } finally {
+            clearTimeout(timer)
         }
         try {
             return { statusCode, body: JSON.parse(text), isJson: true }

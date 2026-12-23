@@ -34,8 +34,10 @@ declare namespace podcastIndexApi {
         /** Identifies your app. The API rejects generic or sample values. */
         userAgent: string
         /**
-         * Milliseconds to wait for a complete response, as an integer. `0`
-         * disables the timeout. Defaults to `30000`.
+         * Milliseconds to wait for a complete response, as an integer. Defaults
+         * to `30000`; `0` turns this limit off. The limits of Node's built-in
+         * `fetch` still apply: 10 seconds to connect, 300 seconds for the
+         * headers and 300 seconds between body chunks.
          */
         timeoutMs?: number
         /**
@@ -52,7 +54,10 @@ declare namespace podcastIndexApi {
         code?: number
         /** Parsed JSON error payload from the API, when available. */
         body?: any
-        /** The original error, for network failures and timeouts. */
+        /**
+         * The original error for a network failure. For a timeout, an error
+         * whose `name` is `'TimeoutError'`.
+         */
         cause?: unknown
         constructor(
             message: string,

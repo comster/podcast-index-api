@@ -6,6 +6,8 @@ const { afterEach, describe, it, mock } = require('node:test')
 const assert = require('node:assert/strict')
 const crypto = require('crypto')
 const http = require('node:http')
+const { inspect, promisify } = require('node:util')
+const execFile = promisify(require('node:child_process').execFile)
 const lib = require('../index.js')
 const { PodcastIndexError } = lib
 
@@ -75,6 +77,34 @@ describe('factory validation', () => {
         }
         for (const timeoutMs of [undefined, 0, 1, 2 ** 31 - 1]) {
             assert.doesNotThrow(() => lib({ ...OPTIONS, timeoutMs }))
+        }
+    })
+
+    it('throws a TypeError when fetch is not a function', () => {
+        for (const fetch of [null, false, 'nope', {}]) {
+            assert.throws(() => lib({ ...OPTIONS, fetch }), {
+                name: 'TypeError',
+                message: 'fetch must be a function',
+            })
+        }
+        assert.doesNotThrow(() => lib({ ...OPTIONS, fetch: undefined }))
+    })
+
+    it('throws a TypeError for values that cannot be sent as headers', () => {
+        for (const options of [
+            { userAgent: 'my-app ✓' },
+            { userAgent: 'my-app\nX-Other: 1' },
+            { key: 'private\nkey' },
+        ]) {
+            assert.throws(
+                () => lib({ ...OPTIONS, ...options }),
+                (e) => {
+                    assert.ok(e instanceof TypeError)
+                    assert.match(e.message, /valid HTTP header values/)
+                    assert.ok(!e.message.includes('private'))
+                    return true
+                },
+            )
         }
     })
 
@@ -158,6 +188,7 @@ describe('responses and errors', () => {
         [500, { status: 'true' }, 'Request failed.'],
         [400, { status: false, description: 'Bad id.' }, 'Bad id.'],
         [404, null, 'Request failed.'],
+        [302, { status: 'false', description: 'Not added.' }, 'Not added.'],
         // The API answers some failed lookups with HTTP 200
         [200, { status: 'false', description: 'Not found.' }, 'Not found.'],
         [200, { status: false }, 'Request failed.'],
@@ -184,6 +215,8 @@ describe('responses and errors', () => {
         [401, 'Authorization header invalid.', 'Authorization header invalid.'],
         [403, '<!DOCTYPE html>blocked', '<!DOCTYPE html>blocked'],
         [502, '', 'Request failed.'],
+        [502, ' \n ', 'Request failed.'],
+        [302, '<html>moved', '<html>moved'],
         [200, '<!DOCTYPE html>login', '<!DOCTYPE html>login'],
         [200, '', 'Request failed.'],
     ]) {
@@ -198,6 +231,41 @@ describe('responses and errors', () => {
             })
         })
     }
+
+    it('keeps request headers echoed by the API out of the error', async () => {
+        // Shape of the live API's 401 when the local clock is off
+        for (const eol of ['\n', '\r\n']) {
+            const text = [
+                '',
+                'X-Auth-Date header value is not within the time window.',
+                '',
+                'Headers Received',
+                `  X-Auth-Key: ${KEY}`,
+                '  Authorization: 0123abcd',
+            ].join(eol)
+            stubFetch(401, text)
+            await assert.rejects(lib(OPTIONS).categoriesList(), (e) => {
+                assert.equal(
+                    e.message,
+                    'X-Auth-Date header value is not within the time window.',
+                )
+                // console.error(err) prints the error's fields too
+                assert.ok(!inspect(e).includes(KEY))
+                assert.ok(!inspect(e).includes('0123abcd'))
+                return true
+            })
+            // The full text stays available
+            assert.equal((await lib(OPTIONS).api('x')).body, text)
+        }
+    })
+
+    it('resolves a JSON 302, which the add endpoints document as success', async () => {
+        const body = { status: 'true', feedId: 920666, existed: 'true' }
+        stubFetch(302, body)
+        const api = lib(OPTIONS)
+        assert.deepEqual(await api.addByFeedUrl('http://example.com/rss'), body)
+        assert.deepEqual(await api.addByItunesId(360084272), body)
+    })
 
     it('resolves 2xx JSON bodies that carry no failure status', async () => {
         for (const body of [null, [], { status: true }, { feeds: [] }]) {
@@ -260,6 +328,7 @@ describe('transport', () => {
             [failure(coded), 'Network error: ENOTFOUND'],
             [failure(new Error('bad port')), 'Network error: bad port'],
             [failure(), 'Network error: fetch failed'],
+            ['proxy down', 'Network error: proxy down'],
         ]) {
             const api = lib({
                 ...OPTIONS,
@@ -334,12 +403,9 @@ describe('transport', () => {
             timeoutMs: 1,
             fetch: (url, { signal }) =>
                 new Promise((resolve, reject) => {
-                    // Keeps the process alive: the signal's timer does not
-                    const timer = setTimeout(() => {}, 5000)
-                    signal.addEventListener('abort', () => {
-                        clearTimeout(timer)
-                        reject(new Error('The operation was aborted.'))
-                    })
+                    signal.addEventListener('abort', () =>
+                        reject(new Error('The operation was aborted.')),
+                    )
                 }),
         })
         await assert.rejects(api.categoriesList(), (e) => {
@@ -349,15 +415,61 @@ describe('transport', () => {
         })
     })
 
+    for (const code of [
+        'ETIMEDOUT',
+        'UND_ERR_CONNECT_TIMEOUT',
+        'UND_ERR_HEADERS_TIMEOUT',
+        'UND_ERR_BODY_TIMEOUT',
+    ]) {
+        it(`reports ${code} from the transport as a timeout`, async () => {
+            const error = new TypeError('fetch failed', {
+                cause: Object.assign(new Error('too slow'), { code }),
+            })
+            for (const timeoutMs of [undefined, 0]) {
+                const api = lib({
+                    ...OPTIONS,
+                    timeoutMs,
+                    fetch: () => Promise.reject(error),
+                })
+                await assert.rejects(api.categoriesList(), (e) => {
+                    assert.ok(e instanceof PodcastIndexError)
+                    assert.equal(e.message, `Request timed out (${code}).`)
+                    assert.equal(e.code, undefined)
+                    assert.equal(e.cause.name, 'TimeoutError')
+                    assert.equal(e.cause.cause, error)
+                    return true
+                })
+            }
+        })
+    }
+
+    it('keeps the process alive until the timeout fires', async () => {
+        // In a child process, because the test runner keeps this one alive
+        const script = `
+            const lib = require(${JSON.stringify(require.resolve('../index.js'))})
+            const fetch = (url, { signal }) => new Promise((resolve, reject) => {
+                signal.addEventListener('abort', () => reject(signal.reason))
+            })
+            lib({ key: 'k', secret: 's', userAgent: 'u', timeoutMs: 50, fetch })
+                .categoriesList()
+                .catch((e) => console.log(e.message))`
+        const { stdout } = await execFile(process.execPath, ['-e', script])
+        assert.equal(stdout, 'Request timed out after 50 ms.\n')
+    })
+
     it('times out after 30 seconds by default and never with 0', async () => {
-        const timeout = mock.method(AbortSignal, 'timeout')
+        const set = mock.method(globalThis, 'setTimeout')
+        const clear = mock.method(globalThis, 'clearTimeout')
         const fetchMock = stubFetch(200, { status: 'true' })
 
         await lib(OPTIONS).categoriesList()
-        assert.deepEqual(timeout.mock.calls[0].arguments, [30000])
+        assert.equal(set.mock.callCount(), 1)
+        assert.equal(set.mock.calls[0].arguments[1], 30000)
+        // A finished request must not hold the process open
+        assert.equal(clear.mock.calls[0].arguments[0], set.mock.calls[0].result)
 
         await lib({ ...OPTIONS, timeoutMs: 0 }).categoriesList()
-        assert.equal(timeout.mock.callCount(), 1)
+        assert.equal(set.mock.callCount(), 1)
         assert.equal(fetchMock.mock.calls[1].arguments[1].signal, undefined)
     })
 })
