@@ -24,13 +24,12 @@
     },
     "dependencies": {},
     "devDependencies": {
-        "jest": "^30.4.2",
-        "prettier": "^3.8.3"
+        "prettier": "^3.10.3"
     },
     "scripts": {
-        "test": "jest --coverage",
-        "format": "npx prettier --write .",
-        "format:check": "npx prettier --check .",
+        "test": "node --test --experimental-test-coverage --test-coverage-exclude=\"test/**\" \"test/*.js\"",
+        "format": "prettier --write .",
+        "format:check": "prettier --check .",
         "prepublishOnly": "npm run format:check && npm test",
         "tag": "npm version patch && git push && git push --tags"
     },

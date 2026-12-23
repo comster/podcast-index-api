@@ -25,9 +25,8 @@ A lightweight, zero-dependency Node.js client for the
 ## Formatting
 
 Prettier, configured by `.prettierrc.json` (4-space indent, no semicolons,
-single quotes) and `.prettierignore`. Run `npm ci` once so the scripts use the
-pinned Prettier (they call `npx prettier`, which otherwise fetches the latest),
-then `npm run format` before committing.
+single quotes) and `.prettierignore`. Run `npm ci` once to install the pinned
+Prettier, then `npm run format` before committing.
 
 ## Verification gate
 
@@ -37,27 +36,28 @@ Mirrors `prepublishOnly`; run it before every commit:
 npm run format:check && npm test
 ```
 
-Jest runs everything under `test/`:
+Node's built-in test runner (`node --test`) runs every `.js` file directly under
+`test/` and reports coverage for the source files:
 
 - `test/unit.js` is offline and stubs `fetch`.
 - `test/api.js` hits the live API and skips itself unless both
   `PODCASTINDEX_API_KEY` and `PODCASTINDEX_API_SECRET` are set, so the gate is
-  green offline.
+  green offline. It is only ever run locally, never in CI; run it with
+  credentials set when a change affects requests or responses.
 
 ## CI
 
 - `.github/workflows/ci.yml` (GitHub Actions) runs the gate with `npm ci` on
-  Node 22 and 24, on pushes to `master` and on pull requests. It passes the API
-  secrets to `npm test`, so when they are configured CI also runs the live
-  suite and can fail on API outages or data drift that the offline gate misses.
+  Node 22, 24 and 26, on pushes to `master` and on pull requests. CI is offline
+  only: the workflow gets no API credentials, so the live suite is skipped. Do
+  not add them.
 - Publishing to npm is a maintainer action.
 
 ## Layout
 
 - `index.js`: implementation
 - `index.d.ts`: TypeScript declarations
-- `test/`: Jest tests (`unit.js` offline, `api.js` live)
-- `jest.config.js`: Jest configuration
+- `test/`: `node:test` tests (`unit.js` offline, `api.js` live)
 - `CHANGELOG.md`: release notes
 - `README.md`: usage documentation
 - `package.json`: scripts, `engines`, and the `files` allowlist; add any new
