@@ -162,30 +162,73 @@ describe('request building and signing', () => {
         const fetchMock = stubFetch(200, { status: 'true' })
         const api = lib(OPTIONS)
         for (const [query, expected] of [
-            [{ clean: true }, 'clean='],
-            [{ clean: '' }, 'clean='],
-            [{ aponly: true }, 'aponly=true'],
+            [{ clean: true }, '?clean='],
+            [{ aponly: true }, '?aponly=true'],
             // The API would take `clean=false` as a set flag
             [{ clean: false, aponly: false, val: null, max: undefined }, ''],
-            [{ max: 0, cat: 'a b,c' }, 'max=0&cat=a%20b%2Cc'],
+            [{ max: 0, cat: 'a b,c' }, '?max=0&cat=a%20b%2Cc'],
         ]) {
             fetchMock.mock.resetCalls()
             await api.custom('search/byterm', query)
             await api.searchByTerm(query)
             for (const { arguments: args } of fetchMock.mock.calls) {
-                assert.equal(args[0], `${BASE}search/byterm?${expected}`)
+                assert.equal(args[0], `${BASE}search/byterm${expected}`)
             }
         }
+    })
+
+    it('custom() adds the query to one that is already in the path', async () => {
+        const fetchMock = stubFetch(200, { status: 'true' })
+        const api = lib(OPTIONS)
+        for (const [path, query, expected] of [
+            ['x?a=1', { b: 2 }, 'x?a=1&b=2'],
+            ['x?a=1', undefined, 'x?a=1'],
+            ['x?a=1', { b: false }, 'x?a=1'],
+            ['x', { b: 2 }, 'x?b=2'],
+            ['x', null, 'x'],
+        ]) {
+            fetchMock.mock.resetCalls()
+            await api.custom(path, query)
+            assert.equal(fetchMock.mock.calls[0].arguments[0], BASE + expected)
+        }
+    })
+
+    it('rejects values that cannot be sent as a parameter', async () => {
+        const fetchMock = stubFetch(200, { status: 'true' })
+        const api = lib(OPTIONS)
+        for (const value of [
+            new Date(),
+            new URL('http://example.com/rss'),
+            [1, 2],
+            {},
+            () => {},
+            Symbol('x'),
+        ]) {
+            for (const call of [
+                () => api.recentFeeds({ since: value }),
+                () => api.custom('recent/feeds', { since: value }),
+            ]) {
+                await assert.rejects(call, {
+                    name: 'TypeError',
+                    message: /^since must be a string, number or boolean\./,
+                })
+            }
+        }
+        assert.equal(fetchMock.mock.callCount(), 0)
+        await api.custom('x', { id: 12n })
+        assert.equal(fetchMock.mock.calls[0].arguments[0], `${BASE}x?id=12`)
     })
 
     it('sends every flag in the form that the spec gives', async () => {
         const fetchMock = stubFetch(200, { status: 'true' })
         const api = lib(OPTIONS)
+        const unset = {}
         const names = new Set()
         for (const { path, parameters } of specOperations()) {
             for (const { name, schema, allowEmptyValue } of parameters) {
                 if (schema.type !== 'boolean') continue
                 names.add(name)
+                if (name !== 'pretty') unset[name] = 0
                 fetchMock.mock.resetCalls()
                 await api.custom(path, { [name]: true })
                 assert.equal(
@@ -195,6 +238,23 @@ describe('request building and signing', () => {
             }
         }
         assert.ok(names.has('fulltext') && names.has('aponly'))
+
+        // The named methods know all of them, so a falsy value leaves each one out
+        for (const value of [0, '']) {
+            for (const name of Object.keys(unset)) unset[name] = value
+            fetchMock.mock.resetCalls()
+            await api.statsCurrent(unset)
+            assert.equal(
+                fetchMock.mock.calls[0].arguments[0],
+                `${BASE}stats/current`,
+            )
+        }
+        // custom() sends them as they are
+        await api.custom('x', { clean: '', fulltext: 0 })
+        assert.equal(
+            fetchMock.mock.calls[1].arguments[0],
+            `${BASE}x?clean=&fulltext=0`,
+        )
     })
 
     it('custom() sends a body as JSON, with POST unless told otherwise', async () => {
@@ -219,8 +279,27 @@ describe('request building and signing', () => {
                 body === undefined ? undefined : 'application/json',
             )
         }
-        // Not reported as a network error
-        await assert.rejects(api.custom('x', {}, { body: 1n }), TypeError)
+    })
+
+    it('custom() rejects invalid settings with a TypeError', async () => {
+        // The real fetch, which would throw a TypeError for some of these too
+        const fetchMock = mock.method(globalThis, 'fetch')
+        const api = lib(OPTIONS)
+        for (const settings of [
+            { body: 1n },
+            { method: 'GET', body: { a: 1 } },
+            { method: 'head', body: null },
+            { method: 'NOT VALID' },
+            { method: 'TRACE' },
+            null,
+            5000,
+            AbortSignal.abort(),
+        ]) {
+            await assert.rejects(api.custom('x', {}, settings), {
+                name: 'TypeError',
+            })
+        }
+        assert.equal(fetchMock.mock.callCount(), 0)
     })
 })
 
@@ -258,7 +337,7 @@ describe('named methods', () => {
         [
             'podcastsBatchByGUID',
             { guids: [GUID] },
-            'podcasts/batch/byguid?',
+            'podcasts/batch/byguid',
             [GUID],
         ],
         ['podcastsByTag', undefined, 'podcasts/bytag?podcast-value='],
@@ -268,7 +347,7 @@ describe('named methods', () => {
             'podcasts/bymedium?medium=film',
         ],
         ['podcastsTrending', undefined, 'podcasts/trending?max=10'],
-        ['podcastsDead', undefined, 'podcasts/dead?'],
+        ['podcastsDead', undefined, 'podcasts/dead'],
         [
             'addByFeedUrl',
             { url: URL, chash: 'c', itunesid: 1 },
@@ -278,7 +357,7 @@ describe('named methods', () => {
         [
             'episodesByFeedId',
             { id: '1,2', newest: true },
-            'episodes/byfeedid?id=1%2C2&newest=&max=10',
+            'episodes/byfeedid?id=1%2C2&newest=&max=1000',
         ],
         [
             'episodesByFeedUrl',
@@ -301,7 +380,7 @@ describe('named methods', () => {
             { guid: 'g', podcastguid: GUID },
             `episodes/byguid?guid=g&podcastguid=${GUID}`,
         ],
-        ['episodesLive', undefined, 'episodes/live?'],
+        ['episodesLive', undefined, 'episodes/live'],
         ['episodesRandom', undefined, 'episodes/random?max=1'],
         [
             'recentFeeds',
@@ -318,7 +397,7 @@ describe('named methods', () => {
             { feedid: 1, desc: true },
             'recent/newfeeds?feedid=1&desc=&max=20',
         ],
-        ['recentNewValueFeeds', undefined, 'recent/newvaluefeeds?'],
+        ['recentNewValueFeeds', undefined, 'recent/newvaluefeeds'],
         ['recentData', { max: 5, since: 1 }, 'recent/data?max=5&since=1'],
         ['recentSoundbites', undefined, 'recent/soundbites?max=20'],
         ['valueByFeedId', { id: 1 }, 'value/byfeedid?id=1'],
@@ -336,11 +415,11 @@ describe('named methods', () => {
         [
             'valueBatchByEpisodeGUID',
             { episodes: { [GUID]: ['g'] } },
-            'value/batch/byepisodeguid?',
+            'value/batch/byepisodeguid',
             { [GUID]: ['g'] },
         ],
-        ['statsCurrent', undefined, 'stats/current?'],
-        ['categoriesList', undefined, 'categories/list?'],
+        ['statsCurrent', undefined, 'stats/current'],
+        ['categoriesList', undefined, 'categories/list'],
         ['hubPubNotifyById', { id: 1 }, 'hub/pubnotify?id=1'],
         ['hubPubNotifyByUrl', { url: URL }, `hub/pubnotify?url=${ENCODED_URL}`],
     ]
@@ -393,8 +472,19 @@ describe('named methods', () => {
         const api = lib(OPTIONS)
         for (const [name, options, path] of [
             ['recentFeeds', { max: undefined }, 'recent/feeds?max=40'],
-            ['recentFeeds', { max: null }, 'recent/feeds?'],
+            ['recentFeeds', { max: null }, 'recent/feeds'],
             ['recentFeeds', { max: 3 }, 'recent/feeds?max=3'],
+            ['episodesByFeedId', { id: 1 }, 'episodes/byfeedid?id=1&max=10'],
+            [
+                'episodesByFeedId',
+                { id: 1, newest: 0 },
+                'episodes/byfeedid?id=1&max=10',
+            ],
+            [
+                'episodesByFeedId',
+                { id: 1, newest: true, max: 5 },
+                'episodes/byfeedid?id=1&newest=&max=5',
+            ],
         ]) {
             fetchMock.mock.resetCalls()
             await api[name](options)
@@ -407,12 +497,13 @@ describe('named methods', () => {
         const api = lib(OPTIONS)
         const split = 'podcast-valueTimeSplit'
         for (const [options, query] of [
-            [{ max: 3 }, 'max=3&podcast-value='],
-            [{ [split]: false }, 'podcast-value='],
-            [{ [split]: true }, `${split}=`],
+            [{ max: 3 }, '?max=3&podcast-value='],
+            [{ [split]: false }, '?podcast-value='],
+            [{ [split]: 0 }, '?podcast-value='],
+            [{ [split]: true }, `?${split}=`],
             [
                 { [split]: true, 'podcast-value': true },
-                `${split}=&podcast-value=`,
+                `?${split}=&podcast-value=`,
             ],
             [{ 'podcast-value': false }, ''],
         ]) {
@@ -420,7 +511,7 @@ describe('named methods', () => {
             await api.podcastsByTag(options)
             assert.equal(
                 fetchMock.mock.calls[0].arguments[0],
-                `${BASE}podcasts/bytag?${query}`,
+                `${BASE}podcasts/bytag${query}`,
             )
         }
     })
@@ -481,6 +572,46 @@ describe('named methods', () => {
             await assert.rejects(api[name](...args), {
                 name: 'TypeError',
                 message: `Expected a single options object: ${name}(${form})`,
+            })
+        }
+        assert.equal(fetchMock.mock.callCount(), 0)
+    })
+
+    it('reject misplaced settings and the old name of fulltext', async () => {
+        const fetchMock = stubFetch(200, { status: 'true' })
+        const api = lib(OPTIONS)
+        const { signal } = new AbortController()
+        for (const [options, message] of [
+            [{ q: 'x', signal }, /^signal is not an option\..*\{ signal \}$/],
+            [{ q: 'x', timeoutMs: 5 }, /^timeoutMs is not an option\./],
+            [{ q: 'x', fullText: true }, /called fulltext, not fullText$/],
+        ]) {
+            await assert.rejects(api.searchByTerm(options), {
+                name: 'TypeError',
+                message,
+            })
+        }
+        assert.equal(fetchMock.mock.callCount(), 0)
+        // Unset, so there is nothing to lose
+        await api.searchByTerm({ q: 'x', signal: undefined })
+        assert.equal(fetchMock.mock.callCount(), 1)
+    })
+
+    it('reject invalid settings with a TypeError about the settings', async () => {
+        const fetchMock = stubFetch(200, { status: 'true' })
+        const api = lib(OPTIONS)
+        const signal = AbortSignal.abort()
+        for (const args of [
+            [{ id: 1 }, 5000],
+            [{ id: 1 }, null],
+            [{ id: 1 }, []],
+            [{ id: 1 }, signal],
+            [undefined, signal],
+        ]) {
+            await assert.rejects(api.podcastsByFeedId(...args), {
+                name: 'TypeError',
+                message:
+                    'Expected the request settings as an object: { signal, timeoutMs }',
             })
         }
         assert.equal(fetchMock.mock.callCount(), 0)
@@ -673,7 +804,7 @@ describe('transport', () => {
         assert.equal(globalMock.mock.callCount(), 0)
         assert.equal(custom.mock.callCount(), 1)
         const [url, init] = custom.mock.calls[0].arguments
-        assert.equal(url, `${BASE}categories/list?`)
+        assert.equal(url, `${BASE}categories/list`)
         assert.equal(init.method, 'GET')
         assert.equal(init.headers['X-Auth-Key'], KEY)
         assert.ok(init.signal instanceof AbortSignal)
@@ -688,6 +819,13 @@ describe('transport', () => {
             [failure(coded), 'Network error: ENOTFOUND'],
             [failure(new Error('bad port')), 'Network error: bad port'],
             [failure(), 'Network error: fetch failed'],
+            // Other implementations of fetch have no cause
+            [coded, 'Network error: ENOTFOUND'],
+            // Its `code` is a number
+            [
+                new DOMException('Stopped.', 'AbortError'),
+                'Network error: Stopped.',
+            ],
             ['proxy down', 'Network error: proxy down'],
         ]) {
             const api = lib({
@@ -782,10 +920,13 @@ describe('transport', () => {
         'UND_ERR_BODY_TIMEOUT',
     ]) {
         it(`reports ${code} from the transport as a timeout`, async () => {
-            const error = new TypeError('fetch failed', {
-                cause: Object.assign(new Error('too slow'), { code }),
-            })
-            for (const timeoutMs of [undefined, 0]) {
+            const coded = Object.assign(new Error('too slow'), { code })
+            for (const [error, timeoutMs] of [
+                [new TypeError('fetch failed', { cause: coded }), undefined],
+                [new TypeError('fetch failed', { cause: coded }), 0],
+                // As other implementations of fetch report it
+                [coded, undefined],
+            ]) {
                 const api = lib({
                     ...OPTIONS,
                     timeoutMs,

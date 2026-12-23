@@ -109,9 +109,10 @@ await api.categoriesList()
 
 The options have the same names as the parameters in the [API docs](https://podcastindex-org.github.io/docs-api/), such as `itunesid`, `fulltext` and `podcast-value`. See [Methods](#methods) for the full list.
 
-- **Flags** such as `fulltext` and `clean`: `true` sends the flag, and `false` leaves it out.
+- **Flags** such as `fulltext` and `clean`: `true` sends the flag, and `false` leaves it out, as do `0` and `''`.
+- **Other values** are strings or numbers. Pass a list as one string with commas, such as `cat: 'News,Comedy'`, and a time as seconds since 1970. An array, `Date` or `URL` object makes the method reject with a `TypeError`.
 - **`undefined`** is the same as leaving the option out. **`null`** sends nothing, not even the default of this library.
-- **Unknown options** are passed on to the API, so you can use a new parameter right away.
+- **Unknown options** are passed on to the API, so you can use a new parameter right away. Only `signal` and `timeoutMs`, which are [request settings](#request-settings), and `fullText`, the old name of `fulltext`, reject with a `TypeError`.
 - **Positional arguments**, as in v2, make the method reject with a `TypeError` that shows the new form.
 
 ### Request settings
@@ -124,9 +125,9 @@ Every named method takes a second object with settings for that request:
 | `timeoutMs` | Replaces the client's `timeoutMs` for this request. `0` turns it off. |
 
 ```js
+// In an HTTP server: stop when the client disconnects
 const controller = new AbortController()
-
-process.once('SIGINT', () => controller.abort())
+res.once('close', () => controller.abort())
 
 const results = await api.searchByTerm(
     { q: 'batman' },
@@ -138,7 +139,7 @@ When the signal aborts, the method rejects with the signal's own `reason`, by de
 
 ### Any endpoint
 
-`custom(path, query, settings)` calls any path under `/api/1.0`. The query follows the same rules as the options above, but there are no defaults. The settings can also have a `method` and a `body`, which is sent as JSON. With a `body`, the method defaults to `POST`.
+`custom(path, query, settings)` calls any path under `/api/1.0`. The query follows the same rules as the options above, except that there are no defaults and that `0` and `''` are always sent. The path can also have a query of its own. The settings can also have a `method` and a `body`, which is sent as JSON. With a `body`, the method defaults to `POST`.
 
 ```js
 await api.custom('search/byterm', { q: 'batman', fulltext: true })
@@ -289,7 +290,8 @@ A `?` marks an option that you can leave out, and `=` shows the value that this 
 ### Episodes
 
 - `episodesByFeedId({ id, since?, max = 10, enclosure?, fulltext?, newest? })`
-    - `id` can also be a string of up to 200 IDs, separated by commas. With `newest`, you get only the latest episode of each, but the API left out some of the podcasts when last checked.
+    - `id` can also be a string of up to 200 IDs, separated by commas. `max` counts the episodes of all of them together.
+    - With `newest`, you get only the latest episode of each podcast, and `max` is 1000 by default. The API looks for them in the `max` latest episodes of all the podcasts together, so it leaves out podcasts that have none there. The more IDs you pass, the more are missing: with 12 IDs we got all 12, with 200 only 8. For a complete result, pass a few IDs at a time.
 - `episodesByFeedUrl({ url, since?, max = 10, fulltext? })`
 - `episodesByPodcastGUID({ guid, since?, max?, fulltext? })`
 - `episodesByItunesId({ id, since?, max = 10, enclosure?, fulltext? })`
@@ -380,7 +382,7 @@ v3.0.0 is not released yet. Breaking changes so far:
     `podcastsByTag()`, `podcastsDead()` and `categoriesList()` still work without arguments. Default `max` values are the same as in v2.
 
 - **`fulltext` now works.** v2 sent it as `fullText`, which the API ignores, so you always got shortened descriptions. If you already set it, you now get the longer text.
-- **`custom()` leaves out parameters that are `false` and sends `true` as a flag without a value.** v2 sent `clean=false`, which the API treats as `clean`. To send the text itself, pass `'false'` or `'true'`.
+- **`custom()` leaves out parameters that are `false` and sends `true` as a flag without a value.** v2 sent `clean=false`, which the API treats as `clean`. To send the text itself, pass `'false'` or `'true'`. Arrays and objects now reject with a `TypeError`; v2 repeated the parameter for an array and sent an object as an empty value.
 - **Every failed request rejects with a `PodcastIndexError`.** In v2, a 401, 429 or 503 with a JSON body resolved like a success, and a network failure rejected with a plain `TypeError`. See [Error handling](#error-handling).
 - **Requests time out after 30 seconds.** Set `timeoutMs` to change this. See [Timeouts](#timeouts).
 - **`api(path)` resolves for every HTTP response**, with `body` as text when it is not JSON. In v2 it rejected in that case.

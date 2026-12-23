@@ -43,7 +43,7 @@ add one:
 
 1. Add an entry to `ENDPOINTS` in `index.js`. Option names are the API's own
    parameter names. Don't add defaults; the existing ones only keep the result
-   counts of v2.
+   counts of v2, or make `newest` work. Add a new flag to `FLAGS`.
 2. Add the method to `PodcastIndexApi` in `index.d.ts`.
 3. Add a case to `CASES` in `test/unit.js` and a line to `Endpoints` in
    `type-tests/esm.mts`.

@@ -20,7 +20,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   old and new form of every method.
 - **`custom()` leaves out parameters that are `false`** and sends `true` as a flag
   without a value, except for `aponly`, which the API needs as `aponly=true`.
-  Before, `clean: false` turned the filter on.
+  Before, `clean: false` turned the filter on. An array or object as a value now
+  rejects with a `TypeError`, because the API can't use what was sent for it.
 - **Every failed request now rejects with `PodcastIndexError`.** Named methods
   and `custom()` reject on any status of 400 or higher and on a boolean
   `status: false`. Before, only HTTP 500 and `status: "false"` rejected, so a
@@ -51,6 +52,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   as `max`, `similar` and `aponly` for searches, `newest` and `enclosure` for
   episodes, and `podcast-valueTimeSplit` and `start_at` for `podcastsByTag`.
   Options that the library doesn't know are passed on to the API.
+- `episodesByFeedId` sends `max: 1000` with `newest` unless you pass a `max`. With
+  a low one, the API leaves out most of the podcasts.
 - Settings for a single request, as the second argument of every named method:
   `signal` to cancel it and `timeoutMs`.
 - A third argument for `custom()` with `method`, `body`, `signal` and
@@ -67,6 +70,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `fulltext` returns the full text. The library sent it as `fullText`, which the
   API ignores.
 - A JSON `null` body no longer causes a `TypeError`.
+- `custom()` accepts a path that already has a query. Before, it added a second
+  `?`, which became part of the last parameter.
 - The error message for a plain-text response is only its first line. The API
   repeats the request headers further down when the local clock is off, so the
   API key and signature could end up in logs.

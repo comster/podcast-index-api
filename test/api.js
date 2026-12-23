@@ -93,6 +93,14 @@ test('Search by term (value)', live, async () => {
     // assert.equal(results.feeds[0].title, FEED_TITLE)
 })
 
+test('Search with an empty value type', live, async () => {
+    const ids = ({ feeds }) => feeds.map(({ id }) => id)
+    assert.deepEqual(
+        ids(await api.searchByTerm({ q: 'batman', val: '' })),
+        ids(await api.searchByTerm({ q: 'batman' })),
+    )
+})
+
 test('Search by title', live, async () => {
     const results = await api.searchByTitle({ q: FEED_TITLE })
     assert.equal(results.status, 'true')
@@ -155,7 +163,11 @@ test('Newest episode of several feeds', live, async () => {
         id: ids.join(','),
         newest: true,
     })
-    assert.ok(results.items.length > 0 && results.items.length <= ids.length)
+    // Only one of them with the `max` of 10 that is sent without `newest`
+    assert.deepEqual(
+        results.items.map(({ feedId }) => String(feedId)).sort(),
+        [...ids].sort(),
+    )
     // an array only when there are several IDs
     assert.deepEqual(results.query, ids)
 })
@@ -364,6 +376,17 @@ test('Podcasts By tag (value time split)', liveSlow, async () => {
     // unlike with podcast-value, the value is JSON in a string
     assert.ok('destinations' in JSON.parse(results.feeds[0].value))
     assert.ok(!('total' in results))
+})
+
+test('Podcasts By tag (both tags)', liveSlow, async () => {
+    // Like podcast-value alone, although the spec says that the first one counts
+    const results = await api.podcastsByTag({
+        'podcast-valueTimeSplit': true,
+        'podcast-value': true,
+        max: 3,
+    })
+    assert.equal(typeof results.total, 'number')
+    assert.equal(typeof results.feeds[0].value, 'object')
 })
 
 test('Podcasts trending', live, async () => {

@@ -36,12 +36,25 @@ const TRANSPORT_TIMEOUT_CODES = [
 const isSent = (value) =>
     value !== undefined && value !== null && value !== false
 
+// The parameters that are flags
+const FLAGS = [
+    'aponly',
+    'clean',
+    'desc',
+    'fulltext',
+    'newest',
+    'podcast-value',
+    'podcast-valueTimeSplit',
+    'similar',
+]
+
 // The named methods. To add one, add its types to index.d.ts as well.
 // - `path`: the endpoint
 // - `args`: the options that the error for a v2-style call shows. For a method that
 //   v2 had, its old arguments in their old order, under the API's names.
-// - `defaults`: query parameters to send unless the caller sets them. New methods
-//   have none, so the API's own defaults apply.
+// - `defaults`: query parameters to send unless the caller sets them, or a function
+//   that returns them for the caller's options. New methods have none, so the API's
+//   own defaults apply.
 // - `body`: the option to send as the JSON body of a POST request
 const ENDPOINTS = {
     searchByTerm: {
@@ -93,7 +106,10 @@ const ENDPOINTS = {
     episodesByFeedId: {
         path: 'episodes/byfeedid',
         args: 'id, since, max, fulltext',
-        defaults: { max: 10 },
+        // With `newest`, the API takes the `max` latest episodes of all the podcasts
+        // together and then keeps the newest of each. A low `max` leaves out most of
+        // the podcasts, so send the highest one that the API documents.
+        defaults: ({ newest }) => ({ max: isSent(newest) ? 1000 : 10 }),
     },
     episodesByFeedUrl: {
         path: 'episodes/byfeedurl',
@@ -166,15 +182,25 @@ const ENDPOINTS = {
     hubPubNotifyByUrl: { path: 'hub/pubnotify', args: 'url' },
 }
 
-const qs = (query) => {
+// Add a query to a path, which may already have one
+const withQuery = (path, query) => {
     const params = {}
     for (const [name, value] of Object.entries(query || {})) {
         if (!isSent(value)) continue
+        // `querystring` would send an object such as a Date or URL as an empty value.
+        // It would repeat the parameter for an array, and the API uses only the last.
+        if (!['string', 'number', 'bigint', 'boolean'].includes(typeof value)) {
+            throw new TypeError(
+                `${name} must be a string, number or boolean. Pass a list as a string with commas, and a time as seconds since 1970.`,
+            )
+        }
         // The API's flags have no value, except `aponly`, which it ignores unless
         // the value is "true"
         params[name] = value === true && name !== 'aponly' ? '' : value
     }
-    return '?' + querystring.stringify(params)
+    const added = querystring.stringify(params)
+    if (!added) return path
+    return path + (path.includes('?') ? '&' : '?') + added
 }
 
 // Return the body of a successful response, or throw a predictable error. The API
@@ -204,7 +230,11 @@ const timeoutError = (message, cause) =>
 
 // Turn whatever the transport threw into a predictable error
 const transportError = (err) => {
-    const code = err?.cause?.code
+    // The built-in fetch puts the code on the cause, others put it on the error. Only
+    // strings, because the `code` of a DOMException is a number that says little.
+    const code = [err?.cause?.code, err?.code].find(
+        (value) => typeof value === 'string',
+    )
     if (TRANSPORT_TIMEOUT_CODES.includes(code)) {
         return timeoutError(`Request timed out (${code}).`, err)
     }
@@ -233,6 +263,32 @@ const checkTimeoutMs = (timeoutMs) => {
 const isOptions = (value) =>
     typeof value === 'object' && value !== null && !Array.isArray(value)
 
+const checkSettings = (settings) => {
+    // A signal is an object too, but its place is in `{ signal }`
+    if (
+        !isOptions(settings) ||
+        typeof settings.addEventListener === 'function'
+    ) {
+        throw new TypeError(
+            'Expected the request settings as an object: { signal, timeoutMs }',
+        )
+    }
+}
+
+// Reject options that the API would ignore without an error
+const checkOptions = (options) => {
+    for (const name of ['signal', 'timeoutMs']) {
+        if (options[name] !== undefined) {
+            throw new TypeError(
+                `${name} is not an option. Pass it in a second object: { ${name} }`,
+            )
+        }
+    }
+    if (options.fullText !== undefined) {
+        throw new TypeError('The option is called fulltext, not fullText')
+    }
+}
+
 // Build the named method for an entry of ENDPOINTS
 const createMethod =
     (name, { path, args = '', defaults = {}, body: bodyOption }, custom) =>
@@ -243,7 +299,7 @@ const createMethod =
         if (
             received.length > 2 ||
             !isOptions(options) ||
-            !isOptions(settings)
+            (received[0] === undefined && !isOptions(settings))
         ) {
             const example = args ? `{ ${args} }` : '{}'
             throw new TypeError(
@@ -251,9 +307,16 @@ const createMethod =
             )
         }
 
+        checkSettings(settings)
+        checkOptions(options)
+
         const query = { ...options }
+        for (const flag of FLAGS) {
+            // The API would take `clean=0` or `clean=` as a set flag
+            if (query[flag] === 0 || query[flag] === '') query[flag] = false
+        }
         const added =
-            typeof defaults === 'function' ? defaults(options) : defaults
+            typeof defaults === 'function' ? defaults(query) : defaults
         for (const [option, value] of Object.entries(added)) {
             if (query[option] === undefined) query[option] = value
         }
@@ -329,6 +392,9 @@ module.exports = (options) => {
         if (body !== undefined) headers['Content-Type'] = 'application/json'
         // Not inside the `try`: a body that can't be converted is no network error
         const json = JSON.stringify(body)
+        // Throws a TypeError for an invalid method, or a body with GET or HEAD. In
+        // `fetch`, the same error would look like a network error.
+        new Request(url, { method, body: json })
 
         // Look up the global on each request so replacing it later still works
         const send = customFetch ?? fetch
@@ -376,17 +442,15 @@ module.exports = (options) => {
         return { statusCode, body }
     }
 
-    const custom = async (
-        path,
-        query,
-        {
+    const custom = async (path, query, settings = {}) => {
+        checkSettings(settings)
+        const {
             body,
             method = body === undefined ? 'GET' : 'POST',
             signal,
             timeoutMs,
-        } = {},
-    ) => {
-        const response = await request(path + qs(query), {
+        } = settings
+        const response = await request(withQuery(path, query), {
             method,
             body,
             signal,
