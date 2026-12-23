@@ -4,9 +4,11 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## 3.0.0 (unreleased)
+## [3.0.0]
 
-**This version contains breaking changes.**
+**This version contains breaking changes**, and every caller has to be updated. See
+[Migrating to v3](https://github.com/comster/podcast-index-api#migrating-to-v3)
+for the old and new code.
 
 ### Changed (breaking)
 
@@ -64,6 +66,8 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   spec and corrected where the live API differs. The common shapes are exported: `Podcast`,
   `Episode`, `Value`, `ValueDestination`, `Category`, `Person`, `Transcript`,
   `Soundbite` and `SocialInteract`.
+- npm provenance: GitHub Actions now publishes each version from its git tag, so
+  npm shows the commit and the workflow run that a package was built from.
 
 ### Fixed
 
@@ -115,5 +119,6 @@ generic `custom` access, and more). See the
 [git history](https://github.com/comster/podcast-index-api/commits/master) for
 details.
 
+[3.0.0]: https://github.com/comster/podcast-index-api/releases/tag/v3.0.0
 [2.0.0]: https://github.com/comster/podcast-index-api/releases/tag/v2.0.0
 [1.1.10]: https://github.com/comster/podcast-index-api/releases/tag/v1.1.10

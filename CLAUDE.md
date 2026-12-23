@@ -26,6 +26,8 @@ A lightweight, zero-dependency Node.js client for the
   [Generated types](#generated-types).
 - Note user-visible changes in `CHANGELOG.md`.
 - Never commit real API keys or secrets.
+- **Never push a `v*` tag or run `npm publish`** unless the maintainer asks for that
+  release. See [Releasing](#releasing).
 - **Never call `add/*` or `hub/pubnotify` on the live API**, in tests or by hand.
   They write to the public index.
 
@@ -92,6 +94,9 @@ pass a file or a flag: `npm test -- test/unit.js` or
 `npm test -- --test-name-pattern="non-JSON"`.
 
 - `test/unit.js` is offline and stubs `fetch`.
+- `test/release-notes.js` is offline and tests the script behind the release
+  workflow. It also fails when `CHANGELOG.md` has no finished section for the
+  version in `package.json`.
 - `test/api.js` hits the live API and skips itself unless both
   `PODCASTINDEX_API_KEY` and `PODCASTINDEX_API_SECRET` are set, so the gate is
   green offline. It is only ever run locally, never in CI; run it with
@@ -103,7 +108,63 @@ pass a file or a flag: `npm test -- test/unit.js` or
   Node 22, 24 and 26, on pushes to `master` and on pull requests. CI is offline
   only: the workflow gets no API credentials, so the live suite is skipped. Do
   not add them.
-- Publishing to npm is a maintainer action.
+- `.github/workflows/release.yml` publishes a version when its tag is pushed. See
+  [Releasing](#releasing). It gets no API credentials and no npm token either.
+
+## Releasing
+
+Pushing a `v*` tag to GitHub is the release, and only the maintainer decides on it.
+Merging never publishes.
+
+1. **Prepare the version in a pull request.** Run
+   `npm version <version> --no-git-tag-version`, which updates `package.json` and
+   `package-lock.json`. In `CHANGELOG.md`, change the heading to `## [<version>]`,
+   without "(unreleased)", and add its link at the end of the file. To see the
+   release notes, run `node scripts/release-notes.js v<version>`.
+2. **Run the live suite** on the merged commit, on your own machine and with
+   credentials set: `npm test -- test/api.js`. No workflow runs it.
+3. **Tag that commit and push the tag to `comster/podcast-index-api` on GitHub:**
+   `git tag v<version> <commit>`, then `git push <remote> v<version>`.
+4. **Check the run** of the release workflow, and then the version on npm and the
+   release on GitHub.
+
+The workflow has two jobs:
+
+- `publish` checks that the tag matches `package.json` and that `CHANGELOG.md` has a
+  section for the version. Then it runs `npm publish`, which runs the offline gate
+  first through `prepublishOnly`. It rejects prereleases such as `3.1.0-rc.1`,
+  because npm would make them `latest`.
+- `github-release` creates the GitHub release from the changelog section.
+
+If a job fails for a temporary reason, re-run the failed jobs. A version that is
+already on npm is skipped if it was published from the same commit, and so is a
+GitHub release that exists. A version on npm can't be replaced, so to correct one,
+release the next version instead of moving the tag.
+
+### Trusted publisher on npm
+
+The workflow signs in to npm with
+[trusted publishing](https://docs.npmjs.com/trusted-publishers), so there is no
+token to store. It needs npm 11.5.1 and Node 22.14 or later. The maintainer sets it
+up once on npmjs.com, in the package's settings under "Trusted publishing", with
+GitHub Actions as the publisher:
+
+| Field                | Value               |
+| -------------------- | ------------------- |
+| Organization or user | `comster`           |
+| Repository           | `podcast-index-api` |
+| Workflow filename    | `release.yml`       |
+| Environment name     | (leave empty)       |
+| Allowed actions      | `npm publish`       |
+
+- **Do this shortly before pushing the tag.** The entry expires if nothing is
+  published with it within 2 days. If that happens, delete it and add it again.
+- **Select `npm publish` yourself.** By default, an entry only allows
+  `npm stage publish`, and the workflow would fail.
+- npm doesn't check the values when you save them, and they are case-sensitive. With
+  a wrong one, `npm publish` fails with `ENEEDAUTH`.
+- After the first release that works, you can turn off tokens for the package:
+  "Require two-factor authentication and disallow tokens" under "Publishing access".
 
 ## Layout
 
@@ -111,14 +172,16 @@ pass a file or a flag: `npm test -- test/unit.js` or
 - `index.d.ts`: TypeScript declarations, written by hand
 - `api-types.d.ts`: parameter and response types, generated
 - `spec/`: snapshot of the official API spec
-- `scripts/`: the type generator
+- `scripts/`: the type generator, and the release check that also extracts the
+  release notes
 - `type-tests/`: sample consumers that check the types
-- `test/`: `node:test` tests (`unit.js` offline, `api.js` live)
+- `test/`: `node:test` tests (`unit.js` and `release-notes.js` offline, `api.js`
+  live)
 - `CHANGELOG.md`: release notes
 - `README.md`: usage documentation
 - `package.json`: scripts, `engines`, and the `files` allowlist; add any new
   file that must ship in the npm package there
 - `.prettierrc.json` / `.prettierignore`: formatting config
 - `.gitattributes`: keeps LF line endings on Windows, which the gate needs
-- `.github/workflows/ci.yml`: CI (see above)
+- `.github/workflows/`: CI (`ci.yml`) and releases (`release.yml`), see above
 - `license`: MIT license

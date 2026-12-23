@@ -1,0 +1,71 @@
+# Publishes a version to npm and creates its GitHub release. The release steps are
+# in CLAUDE.md. A failed run can be run again: it skips what is already done.
+name: Release
+
+on:
+    push:
+        tags: ['v*']
+
+permissions: {}
+
+env:
+    TAG: ${{ github.ref_name }}
+
+jobs:
+    publish:
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            # For npm trusted publishing, which needs no token
+            id-token: write
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  # Trusted publishing needs npm 11.5.1, which Node 22 doesn't include
+                  node-version: 24
+                  package-manager-cache: false
+            - name: Check the tag and the changelog
+              run: node scripts/release-notes.js "$TAG"
+            - run: npm ci --ignore-scripts
+            # `npm publish` runs the whole gate first, through `prepublishOnly`
+            - name: Publish to npm
+              run: |
+                  package="podcast-index-api@${TAG#v}"
+                  commit="$(git rev-parse HEAD)"
+                  # Fails with E404 when the version is not on npm yet
+                  published="$(npm view "$package" gitHead || true)"
+                  if [ -z "$published" ]; then
+                      npm publish
+                  elif [ "$published" = "$commit" ]; then
+                      echo "$package is already on npm."
+                  else
+                      echo "::error::$package was published from commit $published, but $TAG is $commit."
+                      exit 1
+                  fi
+
+    github-release:
+        needs: publish
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  package-manager-cache: false
+            - name: Create the GitHub release
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  if gh release view "$TAG"; then
+                      echo "The release $TAG already exists."
+                      exit 0
+                  fi
+                  node scripts/release-notes.js "$TAG" > "$RUNNER_TEMP/notes.md"
+                  gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
