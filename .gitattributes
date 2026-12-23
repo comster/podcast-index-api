@@ -1,0 +1,2 @@
+# Keep LF on Windows too: Prettier and `npm run types:check` expect it
+* text=auto eol=lf

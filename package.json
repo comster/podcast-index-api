@@ -14,6 +14,7 @@
     "files": [
         "index.js",
         "index.d.ts",
+        "api-types.d.ts",
         "CHANGELOG.md"
     ],
     "engines": {
@@ -24,10 +25,15 @@
     },
     "dependencies": {},
     "devDependencies": {
-        "prettier": "^3.10.3"
+        "openapi-typescript": "7.13.0",
+        "prettier": "^3.10.3",
+        "typescript": "5.9.3"
     },
     "scripts": {
-        "test": "node --test --test-force-exit --experimental-test-coverage --test-coverage-exclude=\"test/**\"",
+        "test": "npm run types:check && node --test --test-force-exit --experimental-test-coverage --test-coverage-exclude=\"test/**\"",
+        "types:generate": "node scripts/generate-types.js",
+        "types:update": "node scripts/generate-types.js --update",
+        "types:check": "node scripts/generate-types.js --check && tsc -p type-tests",
         "format": "prettier --write .",
         "format:check": "prettier --check .",
         "prepublishOnly": "npm run format:check && npm test",

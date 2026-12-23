@@ -8,7 +8,8 @@ A lightweight, zero-dependency Node.js client for the
 [Podcast Index API](https://podcastindex-org.github.io/docs-api/).
 
 - `index.js` is the whole implementation.
-- `index.d.ts` holds the hand-maintained TypeScript types.
+- `index.d.ts` holds the hand-written TypeScript types.
+- `api-types.d.ts` holds the response types, generated from the official API spec.
 - `README.md` covers usage, including ESM interop.
 
 ## Hard rules
@@ -20,6 +21,8 @@ A lightweight, zero-dependency Node.js client for the
 - **Node >= 22** (see `engines`). Running the tests needs Node >= 22.5, for
   `--test-coverage-exclude`.
 - Keep `index.d.ts` in sync with every public API change in `index.js`.
+- **Never edit `api-types.d.ts` or `spec/pi_api.json` by hand.** See
+  [Response types](#response-types).
 - Note user-visible changes in `CHANGELOG.md`.
 - Never commit real API keys or secrets.
 
@@ -29,6 +32,28 @@ Prettier, configured by `.prettierrc.json` (4-space indent, no semicolons,
 single quotes) and `.prettierignore`. Run `npm ci` once to install the pinned
 Prettier, then `npm run format` before committing.
 
+## Response types
+
+- `spec/pi_api.json` is an unmodified snapshot of the
+  [official API spec](https://podcastindex-org.github.io/docs-api/pi_api.json).
+- `scripts/generate-types.js` turns it into `api-types.d.ts`. It leaves out
+  `/static/*`, `/search` and `/lookup`.
+- `index.d.ts` is written by hand. It maps each method to an endpoint in
+  `api-types.d.ts` and makes the top-level response fields required.
+- Where the live API differs from the spec, add the correction to the
+  "Corrections" block in `index.d.ts`, with an assertion in `type-tests/esm.mts`
+  and, if it can be tested reliably, one in `test/api.js`.
+- `type-tests/` holds sample consumers that are compiled, never executed. They
+  are not in `test/`, because the test runner executes every file there.
+
+To move to a newer spec, run `npm run types:update`. It downloads the spec and
+regenerates the types. Then review the diff, drop corrections that the new spec
+makes unnecessary, and run the gate and the live tests. After a change to the
+generator only, run `npm run types:generate`.
+
+`openapi-typescript` 7 needs TypeScript 5, so don't upgrade `typescript` past 5.x
+on its own. Both versions are pinned, because they determine the generated file.
+
 ## Verification gate
 
 Mirrors `prepublishOnly`; run it before every commit:
@@ -37,7 +62,9 @@ Mirrors `prepublishOnly`; run it before every commit:
 npm run format:check && npm test
 ```
 
-Node's built-in test runner (`node --test`) runs every `.js` file under `test/`,
+`npm test` first runs `npm run types:check`, which fails if `api-types.d.ts` does
+not match the snapshot and then compiles `type-tests/`. After that, Node's
+built-in test runner (`node --test`) runs every `.js` file under `test/`,
 including subfolders, and reports coverage for the source files. To narrow a run,
 pass a file or a flag: `npm test -- test/unit.js` or
 `npm test -- --test-name-pattern="non-JSON"`.
@@ -59,12 +86,17 @@ pass a file or a flag: `npm test -- test/unit.js` or
 ## Layout
 
 - `index.js`: implementation
-- `index.d.ts`: TypeScript declarations
+- `index.d.ts`: TypeScript declarations, written by hand
+- `api-types.d.ts`: response types, generated
+- `spec/`: snapshot of the official API spec
+- `scripts/`: the type generator
+- `type-tests/`: sample consumers that check the types
 - `test/`: `node:test` tests (`unit.js` offline, `api.js` live)
 - `CHANGELOG.md`: release notes
 - `README.md`: usage documentation
 - `package.json`: scripts, `engines`, and the `files` allowlist; add any new
   file that must ship in the npm package there
 - `.prettierrc.json` / `.prettierignore`: formatting config
+- `.gitattributes`: keeps LF line endings on Windows, which the gate needs
 - `.github/workflows/ci.yml`: CI (see above)
 - `license`: MIT license

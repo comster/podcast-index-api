@@ -28,11 +28,18 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   throw a `TypeError`. Before, each request rejected.
 - **`api()` resolves for every HTTP response**, as documented. A body that is
   not JSON is returned as text instead of causing a rejection.
+- **TypeScript: named methods resolve to typed responses** instead of `any`, so
+  code that relied on `any` may no longer compile. `custom()` still resolves to
+  `any`. Nothing changes at runtime.
 
 ### Added
 
 - `timeoutMs` option.
 - `fetch` option to replace the global `fetch`, for example to use a proxy.
+- Response types for every named method, generated from the official API spec and
+  corrected where the live API differs. The common shapes are exported: `Podcast`,
+  `Episode`, `Value`, `ValueDestination`, `Category`, `Person`, `Transcript`,
+  `Soundbite` and `SocialInteract`.
 
 ### Fixed
 
