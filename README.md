@@ -10,7 +10,7 @@
 
 [Source](https://github.com/comster/podcast-index-api) | [npm](https://npmjs.com/podcast-index-api) | [API docs](https://podcastindex-org.github.io/docs-api/)
 
-A thin, promise-based wrapper around every Podcast Index API endpoint. It has **no runtime dependencies** — it uses the built-in `fetch` and `crypto` from Node.js.
+A thin, promise-based wrapper around the Podcast Index API, with a method for each of its 37 endpoints under `/api/1.0`. A few others [have no method](#endpoints-without-a-method). It has **no runtime dependencies** — it uses the built-in `fetch` and `crypto` from Node.js.
 
 ## Requirements
 
@@ -36,7 +36,7 @@ const api = podcastIndexApi({
 })
 
 async function main() {
-    const { feeds } = await api.searchByTerm('The Joe Rogan Experience')
+    const { feeds } = await api.searchByTerm({ q: 'The Joe Rogan Experience' })
     console.log(feeds[0].title)
 }
 
@@ -45,15 +45,15 @@ main().catch(console.error)
 
 ### Options
 
-| Option      | Required | Description                                                                                                                                               |
-| ----------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `key`       | yes      | Your API key.                                                                                                                                             |
-| `secret`    | yes      | Your API secret.                                                                                                                                          |
-| `userAgent` | yes      | Identifies your app.                                                                                                                                      |
-| `timeoutMs` | no       | How long to wait for a complete response, as a whole number of milliseconds. Defaults to `30000`; `0` turns this limit off. See [Timeouts](#timeouts).    |
-| `fetch`     | no       | Replaces the global `fetch`, for example to go through a proxy or to stub requests in tests. It must honor the `signal` it is given for timeouts to work. |
+| Option      | Required | Description                                                                                                                                                                |
+| ----------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `key`       | yes      | Your API key.                                                                                                                                                              |
+| `secret`    | yes      | Your API secret.                                                                                                                                                           |
+| `userAgent` | yes      | Identifies your app.                                                                                                                                                       |
+| `timeoutMs` | no       | How long to wait for a complete response, as a whole number of milliseconds. Defaults to `30000`; `0` turns this limit off. See [Timeouts](#timeouts).                     |
+| `fetch`     | no       | Replaces the global `fetch`, for example to go through a proxy or to stub requests in tests. It must honor the `signal` it is given for timeouts and cancellation to work. |
 
-The factory throws if a required option is missing or an option is invalid.
+The factory throws if a required option is missing or an option is invalid. A single request can have [its own `timeoutMs`](#request-settings).
 
 ### Timeouts
 
@@ -98,15 +98,53 @@ const { PodcastIndexError } = podcastIndexApi
 
 ## Usage
 
-Every method returns a `Promise` that resolves to the parsed JSON response.
+Every named method takes one object with options and returns a `Promise` that resolves to the parsed JSON response:
 
 ```js
-// async / await
-const results = await api.searchByTerm('Joe Rogan Experience')
+await api.searchByTerm({ q: 'batman', max: 5, similar: true })
+await api.podcastsByFeedId({ id: 75075 })
+await api.recentFeeds({ max: 10, lang: 'en', cat: 'news' })
+await api.categoriesList()
+```
 
-// or with .then()
-api.searchByTerm('Joe Rogan Experience').then((results) => {
-    console.log(results)
+The options have the same names as the parameters in the [API docs](https://podcastindex-org.github.io/docs-api/), such as `itunesid`, `fulltext` and `podcast-value`. See [Methods](#methods) for the full list.
+
+- **Flags** such as `fulltext` and `clean`: `true` sends the flag, and `false` leaves it out, as do `0` and `''`.
+- **Other values** are strings or numbers. Pass a list as one string with commas, such as `cat: 'News,Comedy'`, and a time as seconds since 1970. An array, `Date` or `URL` object makes the method reject with a `TypeError`.
+- **`undefined`** is the same as leaving the option out. **`null`** sends nothing, not even the default of this library.
+- **Unknown options** are passed on to the API, so you can use a new parameter right away. Only `signal` and `timeoutMs`, which are [request settings](#request-settings), and `fullText`, the old name of `fulltext`, reject with a `TypeError`.
+- **Positional arguments**, as in v2, make the method reject with a `TypeError` that shows the new form.
+
+### Request settings
+
+Every named method takes a second object with settings for that request:
+
+| Setting     | Description                                                           |
+| ----------- | --------------------------------------------------------------------- |
+| `signal`    | An `AbortSignal` that cancels the request.                            |
+| `timeoutMs` | Replaces the client's `timeoutMs` for this request. `0` turns it off. |
+
+```js
+// In an HTTP server: stop when the client disconnects
+const controller = new AbortController()
+res.once('close', () => controller.abort())
+
+const results = await api.searchByTerm(
+    { q: 'batman' },
+    { signal: controller.signal, timeoutMs: 5000 },
+)
+```
+
+When the signal aborts, the method rejects with the signal's own `reason`, by default a `DOMException` named `AbortError`. That is not a `PodcastIndexError`.
+
+### Any endpoint
+
+`custom(path, query, settings)` calls any path under `/api/1.0`. The query follows the same rules as the options above, except that there are no defaults and that `0` and `''` are always sent. The path can also have a query of its own. The settings can also have a `method` and a `body`, which is sent as JSON. With a `body`, the method defaults to `POST`.
+
+```js
+await api.custom('search/byterm', { q: 'batman', fulltext: true })
+await api.custom('podcasts/batch/byguid', null, {
+    body: ['917393e3-1b1e-5cef-ace4-edaa54e1f810'],
 })
 ```
 
@@ -130,12 +168,13 @@ These methods **resolve with an empty array in place of the object** when nothin
 | Method                                                         | When nothing matches |
 | -------------------------------------------------------------- | -------------------- |
 | `podcastsByFeedId`, `podcastsByFeedItunesId`, `podcastsByGUID` | `feed: []`           |
-| `episodesById`                                                 | `episode: []`        |
+| `episodesById`, `episodesByGUID`                               | `episode: []`        |
+| `episodesByPodcastGUID`, `valueByPodcastGUID`                  | `feed: []`           |
 
 An empty array is truthy, so check for it with `Array.isArray`:
 
 ```js
-const { feed } = await api.podcastsByFeedId(75075)
+const { feed } = await api.podcastsByFeedId({ id: 75075 })
 if (Array.isArray(feed)) {
     console.log('No such podcast')
 } else {
@@ -143,7 +182,15 @@ if (Array.isArray(feed)) {
 }
 ```
 
-`podcastsByFeedUrl`, `episodesByFeedUrl`, `valueByFeedId` and `valueByFeedUrl` reject instead. The two value methods also reject when the feed exists but has no value block. See [Error handling](#error-handling). Other methods that return a list resolve with an empty list.
+The last two have `feed` only when no podcast has the GUID. It then replaces `items` and `count`, or `value`, so check for `feed` first.
+
+These methods **reject** instead:
+
+- `podcastsByFeedUrl`, `episodesByFeedUrl`, `valueByFeedId`, `valueByFeedUrl` and `valueByEpisodeGUID`
+- `podcastsBatchByGUID` and `valueBatchByEpisodeGUID`, when nothing in the list matches. When only some of it does, they resolve with those results and `allFound: false`.
+- `valueByFeedId`, `valueByFeedUrl`, `valueByPodcastGUID` and `valueByEpisodeGUID`, when the podcast or episode exists but has no value block. `valueBatchByEpisodeGUID` leaves such episodes out, so its list can be empty.
+
+See [Error handling](#error-handling). Other methods that return a list resolve with an empty list.
 
 ## Error handling
 
@@ -154,12 +201,14 @@ When a request fails, the method **rejects with a `PodcastIndexError`**, a real 
 - the body is empty or not JSON
 - no complete response arrives, because of a network failure or a timeout
 
+Two cases reject with something else: a request that you cancel, with [the signal's reason](#request-settings), and a call with invalid arguments, with a `TypeError` or `RangeError`.
+
 ```js
 const podcastIndexApi = require('podcast-index-api')
 const { PodcastIndexError } = podcastIndexApi
 
 try {
-    await api.podcastsByFeedUrl('http://example.com/not-a-feed')
+    await api.podcastsByFeedUrl({ url: 'http://example.com/not-a-feed' })
 } catch (err) {
     if (err instanceof PodcastIndexError) {
         console.error(err.message) // e.g. "Feed url not found."
@@ -195,7 +244,7 @@ import type { Podcast } from 'podcast-index-api'
 
 const api = podcastIndexApi({ key, secret, userAgent })
 
-const { feeds } = await api.searchByTerm('batman')
+const { feeds } = await api.searchByTerm({ q: 'batman' })
 const titles = feeds.map((feed: Podcast) => feed.title)
 ```
 
@@ -203,52 +252,91 @@ These names are exported for the common shapes: `Podcast`, `Episode`, `Value`, `
 
 The response types are generated from the [official API spec](https://podcastindex-org.github.io/docs-api/) and corrected where the live API differs. Things to know:
 
-- The top-level fields of a response are always there, except `nextStartAt` from `podcastsByTag`. The fields of a podcast or episode are optional, because the API doesn't send all of them for every feed or from every method.
+- The top-level fields of a response are always there, except where the type marks them as optional, such as `nextStartAt` from `podcastsByTag`. The fields of a podcast or episode are optional, because the API doesn't send all of them for every feed or from every method.
 - The [lookups that can find nothing](#lookups-that-find-nothing) are typed as the object or `[]`, so you have to check before you use the result.
 - Fields that the API sends but the spec doesn't list are not in the types.
+- An option that isn't in the types is an error, which catches typos. For a parameter that is newer than the types, use `custom()`.
 - `custom()` resolves to `any`, because it can call any endpoint.
 - The library does not check responses against the types at runtime.
 
-## Functions
+## Methods
 
-- Custom
-    - Use for endpoints that don't have a specific function or if the function doesn't accept an argument for a
-      desired parameter.
-        - `custom(path: String, queries: Object)`
-- Search
-    - `searchByTerm(q: String, val: String, clean: Boolean, fullText: Boolean)`
-    - `searchByTitle(q: String, val: String, clean: Boolean, fullText: Boolean)`
-    - `searchEpisodesByPerson(q: String, fullText: Boolean)`
-- Podcasts
-    - `podcastsByFeedUrl(feedUrl: String)`
-    - `podcastsByFeedId(feedId: Number)`
-    - `podcastsByFeedItunesId(itunesId: Number)`
-    - `podcastsByGUID(guid: String)`
-    - `podcastsByTag()`
-    - `podcastsTrending(max: Number, since: Number, lang: String, cat: String, notcat: String)`
-    - `podcastsDead()`
-- Episodes
-    - `episodesByFeedId(feedId: Number, since: Number, max: Number, fullText: Boolean)`
-    - `episodesByFeedUrl(feedUrl: String, since: Number, max: Number, fullText: Boolean)`
-    - `episodesByItunesId(itunesId: Number, since: Number, max: Number, fullText: Boolean)`
-    - `episodesById(id: Number, fullText: Boolean)`
-    - `episodesRandom(max: Number, lang: String, cat: String, notcat: String, fullText: Boolean)`
-- Recent
-    - `recentFeeds(max: Number, since: Number, cat: String, lang: String, notcat: String)`
-    - `recentEpisodes(max: Number, excludeString: String, before: Number, fullText: Boolean)`
-    - `recentNewFeeds(max: Number, since: Number)`
-    - `recentSoundbites(max: Number)`
-- Value
-    - `valueByFeedUrl(feedUrl: String)`
-    - `valueByFeedId(feedId: Number)`
-- Categories
-    - `categoriesList()`
-- Notify Hub
-    - `hubPubNotifyById(feedId: Number)`
-    - `hubPubNotifyByUrl(feedUrl: String)`
-- Add
-    - `addByFeedUrl(feedUrl: String, chash: String, itunesId: Number)`
-    - `addByItunesId(itunesId: Number)`
+A `?` marks an option that you can leave out, and `=` shows the value that this library then sends.
+
+### Search
+
+- `searchByTerm({ q, val?, max?, aponly?, clean?, similar?, fulltext? })`
+- `searchByTitle({ q, val?, max?, clean?, similar?, fulltext? })`
+- `searchEpisodesByPerson({ q, max?, fulltext? })`
+- `searchMusicByTerm({ q, val?, max?, aponly?, clean?, fulltext? })`
+    - The API ignored `aponly` here when last checked.
+
+### Podcasts
+
+- `podcastsByFeedUrl({ url })`
+- `podcastsByFeedId({ id })`
+- `podcastsByFeedItunesId({ id })`
+- `podcastsByGUID({ guid })`
+- `podcastsBatchByGUID({ guids })`
+    - `guids` is an array of podcast GUIDs.
+- `podcastsByTag({ 'podcast-value'?, 'podcast-valueTimeSplit'?, max?, start_at? })`
+    - Without `podcast-valueTimeSplit`, `podcast-value` is sent by default.
+    - With only `podcast-valueTimeSplit`, the API returns the `value` of each podcast as a JSON string, and no `total`.
+- `podcastsByMedium({ medium, max? })`
+    - The API ignored `max` here when last checked: `music` returned all 8,774 podcasts, about 10 MB.
+- `podcastsTrending({ max = 10, since?, lang?, cat?, notcat? })`
+- `podcastsDead()`
+
+### Episodes
+
+- `episodesByFeedId({ id, since?, max = 10, enclosure?, fulltext?, newest? })`
+    - `id` can also be a string of up to 200 IDs, separated by commas. `max` counts the episodes of all of them together.
+    - With `newest`, you get only the latest episode of each podcast, and `max` is 1000 by default. The API looks for them in the `max` latest episodes of all the podcasts together, so it leaves out podcasts that have none there. The more IDs you pass, the more are missing: with 12 IDs we got all 12, with 200 only 8. For a complete result, pass a few IDs at a time.
+- `episodesByFeedUrl({ url, since?, max = 10, fulltext? })`
+- `episodesByPodcastGUID({ guid, since?, max?, fulltext? })`
+- `episodesByItunesId({ id, since?, max = 10, enclosure?, fulltext? })`
+- `episodesById({ id, fulltext? })`
+- `episodesByGUID({ guid, podcastguid?, feedid?, feedurl?, fulltext? })`
+    - The API needs `podcastguid`, `feedid` or `feedurl` as well as `guid`.
+- `episodesLive({ max? })`
+- `episodesRandom({ max = 1, lang?, cat?, notcat?, fulltext? })`
+
+### Recent
+
+- `recentFeeds({ max = 40, since?, lang?, cat?, notcat? })`
+- `recentEpisodes({ max = 10, excludeString?, before?, fulltext? })`
+- `recentNewFeeds({ max = 20, since?, feedid?, desc? })`
+- `recentNewValueFeeds({ max?, since? })`
+- `recentData({ max?, since? })`
+- `recentSoundbites({ max = 20 })`
+
+### Value
+
+- `valueByFeedId({ id })`
+- `valueByFeedUrl({ url })`
+- `valueByPodcastGUID({ guid })`
+- `valueByEpisodeGUID({ podcastguid, episodeguid })`
+- `valueBatchByEpisodeGUID({ episodes })`
+    - `episodes` maps podcast GUIDs to arrays of episode GUIDs: `{ [podcastguid]: [episodeguid, ...] }`.
+
+### Stats and categories
+
+- `statsCurrent()`
+- `categoriesList()`
+
+### Changing the index
+
+These write to the public index. The `add` methods need an API key with write permission.
+
+- `addByFeedUrl({ url, chash?, itunesid? })`
+- `addByItunesId({ id })`
+- `hubPubNotifyById({ id })`
+- `hubPubNotifyByUrl({ url })`
+
+### Endpoints without a method
+
+- `/search` and `/lookup`, which imitate the iTunes API, and the files under `/static`. They are outside `/api/1.0`, so `custom()` can't reach them either. They need no signature, so you can use `fetch`.
+- The `POST` forms of `add/byfeedurl` and `add/byitunesid`, which do the same as the `GET` forms that the methods use.
 
 ## Migrating to v3
 
@@ -263,6 +351,38 @@ v3.0.0 is not released yet. Breaking changes so far:
     const api = podcastIndexApi({ key, secret, userAgent })
     ```
 
+- **Every named method takes one options object**, with the API's own parameter names. The method names are the same. A call with positional arguments rejects with a `TypeError` that shows the new form.
+
+    | v2                                                     | v3                                                         |
+    | ------------------------------------------------------ | ---------------------------------------------------------- |
+    | `searchByTerm(q, val, clean, fullText)`                | `searchByTerm({ q, val, clean, fulltext })`                |
+    | `searchByTitle(q, val, clean, fullText)`               | `searchByTitle({ q, val, clean, fulltext })`               |
+    | `searchEpisodesByPerson(q, fullText)`                  | `searchEpisodesByPerson({ q, fulltext })`                  |
+    | `podcastsByFeedUrl(feedUrl)`                           | `podcastsByFeedUrl({ url })`                               |
+    | `podcastsByFeedId(feedId)`                             | `podcastsByFeedId({ id })`                                 |
+    | `podcastsByFeedItunesId(itunesId)`                     | `podcastsByFeedItunesId({ id })`                           |
+    | `podcastsByGUID(guid)`                                 | `podcastsByGUID({ guid })`                                 |
+    | `podcastsTrending(max, since, lang, cat, notcat)`      | `podcastsTrending({ max, since, lang, cat, notcat })`      |
+    | `episodesByFeedId(feedId, since, max, fullText)`       | `episodesByFeedId({ id, since, max, fulltext })`           |
+    | `episodesByFeedUrl(feedUrl, since, max, fullText)`     | `episodesByFeedUrl({ url, since, max, fulltext })`         |
+    | `episodesByItunesId(itunesId, since, max, fullText)`   | `episodesByItunesId({ id, since, max, fulltext })`         |
+    | `episodesById(id, fullText)`                           | `episodesById({ id, fulltext })`                           |
+    | `episodesRandom(max, lang, cat, notcat, fullText)`     | `episodesRandom({ max, lang, cat, notcat, fulltext })`     |
+    | `recentFeeds(max, since, cat, lang, notcat)`           | `recentFeeds({ max, since, cat, lang, notcat })`           |
+    | `recentEpisodes(max, excludeString, before, fullText)` | `recentEpisodes({ max, excludeString, before, fulltext })` |
+    | `recentNewFeeds(max, since)`                           | `recentNewFeeds({ max, since })`                           |
+    | `recentSoundbites(max)`                                | `recentSoundbites({ max })`                                |
+    | `valueByFeedId(feedId)`                                | `valueByFeedId({ id })`                                    |
+    | `valueByFeedUrl(feedUrl)`                              | `valueByFeedUrl({ url })`                                  |
+    | `addByFeedUrl(feedUrl, chash, itunesId)`               | `addByFeedUrl({ url, chash, itunesid })`                   |
+    | `addByItunesId(itunesId)`                              | `addByItunesId({ id })`                                    |
+    | `hubPubNotifyById(feedId)`                             | `hubPubNotifyById({ id })`                                 |
+    | `hubPubNotifyByUrl(feedUrl)`                           | `hubPubNotifyByUrl({ url })`                               |
+
+    `podcastsByTag()`, `podcastsDead()` and `categoriesList()` still work without arguments. Default `max` values are the same as in v2.
+
+- **`fulltext` now works.** v2 sent it as `fullText`, which the API ignores, so you always got shortened descriptions. If you already set it, you now get the longer text.
+- **`custom()` leaves out parameters that are `false` and sends `true` as a flag without a value.** v2 sent `clean=false`, which the API treats as `clean`. To send the text itself, pass `'false'` or `'true'`. Arrays and objects now reject with a `TypeError`; v2 repeated the parameter for an array and sent an object as an empty value.
 - **Every failed request rejects with a `PodcastIndexError`.** In v2, a 401, 429 or 503 with a JSON body resolved like a success, and a network failure rejected with a plain `TypeError`. See [Error handling](#error-handling).
 - **Requests time out after 30 seconds.** Set `timeoutMs` to change this. See [Timeouts](#timeouts).
 - **`api(path)` resolves for every HTTP response**, with `body` as text when it is not JSON. In v2 it rejected in that case.

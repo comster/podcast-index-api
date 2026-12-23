@@ -7,7 +7,7 @@ const api = podcastIndexApi({ key: 'k', secret: 's', userAgent: 'u' })
 
 async function main(): Promise<podcastIndexApi.Podcast[]> {
     try {
-        const { feed } = await api.podcastsByFeedId(75075)
+        const { feed } = await api.podcastsByFeedId({ id: 75075 })
         return Array.isArray(feed) ? [] : [feed]
     } catch (err) {
         if (err instanceof podcastIndexApi.PodcastIndexError) {

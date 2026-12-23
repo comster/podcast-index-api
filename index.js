@@ -31,40 +31,176 @@ const TRANSPORT_TIMEOUT_CODES = [
     'UND_ERR_BODY_TIMEOUT',
 ]
 
-const PATH_SEARCH_BY_TERM = 'search/byterm'
-const PATH_SEARCH_BY_TITLE = 'search/bytitle'
-const PATH_SEARCH_EPISODE_BY_PERSON = 'search/byperson'
-const PATH_ADD_BY_FEED_URL = 'add/byfeedurl'
-const PATH_ADD_BY_ITUNES_ID = 'add/byitunesid'
-const PATH_EPISODES_BY_FEED_ID = 'episodes/byfeedid'
-const PATH_EPISODES_BY_FEED_URL = 'episodes/byfeedurl'
-const PATH_EPISODES_BY_ITUNES_ID = 'episodes/byitunesid'
-const PATH_EPISODES_BY_ID = 'episodes/byid'
-const PATH_EPISODES_RANDOM = 'episodes/random'
-const PATH_PODCASTS_BY_FEED_URL = 'podcasts/byfeedurl'
-const PATH_PODCASTS_BY_FEED_ID = 'podcasts/byfeedid'
-const PATH_PODCASTS_BY_ITUNES_ID = 'podcasts/byitunesid'
-const PATH_PODCASTS_BY_GUID = 'podcasts/byguid'
-const PATH_PODCASTS_BY_TAG = 'podcasts/bytag'
-const PATH_PODCASTS_TRENDING = 'podcasts/trending'
-const PATH_PODCASTS_DEAD = 'podcasts/dead'
-const PATH_RECENT_FEEDS = 'recent/feeds'
-const PATH_RECENT_EPISODES = 'recent/episodes'
-const PATH_RECENT_NEWFEEDS = 'recent/newfeeds'
-const PATH_RECENT_SOUNDBITES = 'recent/soundbites'
-const PATH_VALUE_BY_FEED_ID = 'value/byfeedid'
-const PATH_VALUE_BY_FEED_URL = 'value/byfeedurl'
-const PATH_CATEGORIES_LIST = 'categories/list'
-const PATH_HUB_PUBNOTIFIY = 'hub/pubnotify'
+// Whether a query parameter is sent. `false` must not be: the API only checks that
+// a flag is there, so `clean=false` would turn the filter on.
+const isSent = (value) =>
+    value !== undefined && value !== null && value !== false
 
-const qs = (o) => {
-    // Drop null/undefined values (callers pass them for unset optional params)
-    // but keep empty strings, which the API uses as presence flags (fullText).
+// The parameters that are flags
+const FLAGS = [
+    'aponly',
+    'clean',
+    'desc',
+    'fulltext',
+    'newest',
+    'podcast-value',
+    'podcast-valueTimeSplit',
+    'similar',
+]
+
+// The named methods. To add one, add its types to index.d.ts as well.
+// - `path`: the endpoint
+// - `args`: the options that the error for a v2-style call shows. For a method that
+//   v2 had, its old arguments in their old order, under the API's names.
+// - `defaults`: query parameters to send unless the caller sets them, or a function
+//   that returns them for the caller's options. New methods have none, so the API's
+//   own defaults apply.
+// - `body`: the option to send as the JSON body of a POST request
+const ENDPOINTS = {
+    searchByTerm: {
+        path: 'search/byterm',
+        args: 'q, val, clean, fulltext',
+    },
+    searchByTitle: {
+        path: 'search/bytitle',
+        args: 'q, val, clean, fulltext',
+    },
+    searchEpisodesByPerson: {
+        path: 'search/byperson',
+        args: 'q, fulltext',
+    },
+    searchMusicByTerm: {
+        path: 'search/music/byterm',
+        args: 'q, val, max, clean, fulltext',
+    },
+
+    podcastsByFeedUrl: { path: 'podcasts/byfeedurl', args: 'url' },
+    podcastsByFeedId: { path: 'podcasts/byfeedid', args: 'id' },
+    podcastsByFeedItunesId: { path: 'podcasts/byitunesid', args: 'id' },
+    podcastsByGUID: { path: 'podcasts/byguid', args: 'guid' },
+    podcastsBatchByGUID: {
+        path: 'podcasts/batch/byguid',
+        args: 'guids',
+        body: 'guids',
+    },
+    podcastsByTag: {
+        path: 'podcasts/bytag',
+        args: 'max, start_at',
+        // The API rejects a request without either of its two tags
+        defaults: (options) =>
+            isSent(options['podcast-valueTimeSplit'])
+                ? {}
+                : { 'podcast-value': true },
+    },
+    podcastsByMedium: { path: 'podcasts/bymedium', args: 'medium' },
+    podcastsTrending: {
+        path: 'podcasts/trending',
+        args: 'max, since, lang, cat, notcat',
+        defaults: { max: 10 },
+    },
+    podcastsDead: { path: 'podcasts/dead' },
+
+    addByFeedUrl: { path: 'add/byfeedurl', args: 'url, chash, itunesid' },
+    addByItunesId: { path: 'add/byitunesid', args: 'id' },
+
+    episodesByFeedId: {
+        path: 'episodes/byfeedid',
+        args: 'id, since, max, fulltext',
+        // With `newest`, the API takes the `max` latest episodes of all the podcasts
+        // together and then keeps the newest of each. A low `max` leaves out most of
+        // the podcasts, so send the highest one that the API documents.
+        defaults: ({ newest }) => ({ max: isSent(newest) ? 1000 : 10 }),
+    },
+    episodesByFeedUrl: {
+        path: 'episodes/byfeedurl',
+        args: 'url, since, max, fulltext',
+        defaults: { max: 10 },
+    },
+    episodesByPodcastGUID: {
+        path: 'episodes/bypodcastguid',
+        args: 'guid, since, max, fulltext',
+    },
+    episodesByItunesId: {
+        path: 'episodes/byitunesid',
+        args: 'id, since, max, fulltext',
+        defaults: { max: 10 },
+    },
+    episodesById: { path: 'episodes/byid', args: 'id, fulltext' },
+    episodesByGUID: {
+        path: 'episodes/byguid',
+        args: 'guid, podcastguid, fulltext',
+    },
+    episodesLive: { path: 'episodes/live', args: 'max' },
+    episodesRandom: {
+        path: 'episodes/random',
+        args: 'max, lang, cat, notcat, fulltext',
+        defaults: { max: 1 },
+    },
+
+    recentFeeds: {
+        path: 'recent/feeds',
+        args: 'max, since, cat, lang, notcat',
+        defaults: { max: 40 },
+    },
+    recentEpisodes: {
+        path: 'recent/episodes',
+        args: 'max, excludeString, before, fulltext',
+        defaults: { max: 10 },
+    },
+    recentNewFeeds: {
+        path: 'recent/newfeeds',
+        args: 'max, since',
+        defaults: { max: 20 },
+    },
+    recentNewValueFeeds: { path: 'recent/newvaluefeeds', args: 'max, since' },
+    recentData: { path: 'recent/data', args: 'max, since' },
+    recentSoundbites: {
+        path: 'recent/soundbites',
+        args: 'max',
+        defaults: { max: 20 },
+    },
+
+    valueByFeedId: { path: 'value/byfeedid', args: 'id' },
+    valueByFeedUrl: { path: 'value/byfeedurl', args: 'url' },
+    valueByPodcastGUID: { path: 'value/bypodcastguid', args: 'guid' },
+    valueByEpisodeGUID: {
+        path: 'value/byepisodeguid',
+        args: 'podcastguid, episodeguid',
+    },
+    valueBatchByEpisodeGUID: {
+        path: 'value/batch/byepisodeguid',
+        args: 'episodes',
+        body: 'episodes',
+    },
+
+    statsCurrent: { path: 'stats/current' },
+
+    categoriesList: { path: 'categories/list' },
+
+    // One endpoint that takes either parameter
+    hubPubNotifyById: { path: 'hub/pubnotify', args: 'id' },
+    hubPubNotifyByUrl: { path: 'hub/pubnotify', args: 'url' },
+}
+
+// Add a query to a path, which may already have one
+const withQuery = (path, query) => {
     const params = {}
-    for (const [k, v] of Object.entries(o || {})) {
-        if (v !== null && v !== undefined) params[k] = v
+    for (const [name, value] of Object.entries(query || {})) {
+        if (!isSent(value)) continue
+        // `querystring` would send an object such as a Date or URL as an empty value.
+        // It would repeat the parameter for an array, and the API uses only the last.
+        if (!['string', 'number', 'bigint', 'boolean'].includes(typeof value)) {
+            throw new TypeError(
+                `${name} must be a string, number or boolean. Pass a list as a string with commas, and a time as seconds since 1970.`,
+            )
+        }
+        // The API's flags have no value, except `aponly`, which it ignores unless
+        // the value is "true"
+        params[name] = value === true && name !== 'aponly' ? '' : value
     }
-    return '?' + querystring.stringify(params)
+    const added = querystring.stringify(params)
+    if (!added) return path
+    return path + (path.includes('?') ? '&' : '?') + added
 }
 
 // Return the body of a successful response, or throw a predictable error. The API
@@ -94,7 +230,11 @@ const timeoutError = (message, cause) =>
 
 // Turn whatever the transport threw into a predictable error
 const transportError = (err) => {
-    const code = err?.cause?.code
+    // The built-in fetch puts the code on the cause, others put it on the error. Only
+    // strings, because the `code` of a DOMException is a number that says little.
+    const code = [err?.cause?.code, err?.code].find(
+        (value) => typeof value === 'string',
+    )
     if (TRANSPORT_TIMEOUT_CODES.includes(code)) {
         return timeoutError(`Request timed out (${code}).`, err)
     }
@@ -108,6 +248,88 @@ const transportError = (err) => {
     )
 }
 
+const checkTimeoutMs = (timeoutMs) => {
+    if (
+        !Number.isInteger(timeoutMs) ||
+        timeoutMs < 0 ||
+        timeoutMs > MAX_TIMEOUT_MS
+    ) {
+        throw new RangeError(
+            `timeoutMs must be an integer from 0 to ${MAX_TIMEOUT_MS} (0 turns this limit off)`,
+        )
+    }
+}
+
+const isOptions = (value) =>
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const checkSettings = (settings) => {
+    // A signal is an object too, but its place is in `{ signal }`
+    if (
+        !isOptions(settings) ||
+        typeof settings.addEventListener === 'function'
+    ) {
+        throw new TypeError(
+            'Expected the request settings as an object: { signal, timeoutMs }',
+        )
+    }
+}
+
+// Reject options that the API would ignore without an error
+const checkOptions = (options) => {
+    for (const name of ['signal', 'timeoutMs']) {
+        if (options[name] !== undefined) {
+            throw new TypeError(
+                `${name} is not an option. Pass it in a second object: { ${name} }`,
+            )
+        }
+    }
+    if (options.fullText !== undefined) {
+        throw new TypeError('The option is called fulltext, not fullText')
+    }
+}
+
+// Build the named method for an entry of ENDPOINTS
+const createMethod =
+    (name, { path, args = '', defaults = {}, body: bodyOption }, custom) =>
+    async (...received) => {
+        const [options = {}, settings = {}] = received
+        // A v2-style call. Without this check, the API would answer some of them
+        // as if the arguments had not been passed.
+        if (
+            received.length > 2 ||
+            !isOptions(options) ||
+            (received[0] === undefined && !isOptions(settings))
+        ) {
+            const example = args ? `{ ${args} }` : '{}'
+            throw new TypeError(
+                `Expected a single options object: ${name}(${example})`,
+            )
+        }
+
+        checkSettings(settings)
+        checkOptions(options)
+
+        const query = { ...options }
+        for (const flag of FLAGS) {
+            // The API would take `clean=0` or `clean=` as a set flag
+            if (query[flag] === 0 || query[flag] === '') query[flag] = false
+        }
+        const added =
+            typeof defaults === 'function' ? defaults(query) : defaults
+        for (const [option, value] of Object.entries(added)) {
+            if (query[option] === undefined) query[option] = value
+        }
+
+        const { signal, timeoutMs } = settings
+        if (!bodyOption) return custom(path, query, { signal, timeoutMs })
+
+        const body = query[bodyOption]
+        delete query[bodyOption]
+        // Not left to custom(): without a body it would send a GET request
+        return custom(path, query, { method: 'POST', body, signal, timeoutMs })
+    }
+
 module.exports = (options) => {
     // Don't echo the arguments: a v2-style call passes the secret here
     if (typeof options !== 'object' || options === null) {
@@ -119,7 +341,7 @@ module.exports = (options) => {
         key,
         secret,
         userAgent,
-        timeoutMs = DEFAULT_TIMEOUT_MS,
+        timeoutMs: clientTimeoutMs = DEFAULT_TIMEOUT_MS,
         fetch: customFetch,
     } = options
 
@@ -130,15 +352,7 @@ module.exports = (options) => {
             'API Key, Secret, and User-Agent are required from https://api.podcastindex.org/',
         )
     }
-    if (
-        !Number.isInteger(timeoutMs) ||
-        timeoutMs < 0 ||
-        timeoutMs > MAX_TIMEOUT_MS
-    ) {
-        throw new RangeError(
-            `timeoutMs must be an integer from 0 to ${MAX_TIMEOUT_MS} (0 turns this limit off)`,
-        )
-    }
+    checkTimeoutMs(clientTimeoutMs)
     if (customFetch !== undefined && typeof customFetch !== 'function') {
         throw new TypeError('fetch must be a function')
     }
@@ -152,8 +366,18 @@ module.exports = (options) => {
     }
 
     // Signed request against the API. Resolves for every HTTP response, with the
-    // body as text when it isn't JSON. Rejects only when no full response arrived.
-    const request = async (path) => {
+    // body as text when it isn't JSON. Rejects when no full response arrived, or
+    // with the reason of the caller's `signal` when that aborts.
+    const request = async (
+        path,
+        { method = 'GET', body, signal, timeoutMs = clientTimeoutMs } = {},
+    ) => {
+        checkTimeoutMs(timeoutMs)
+        if (signal != null && typeof signal.addEventListener !== 'function') {
+            throw new TypeError('signal must be an AbortSignal')
+        }
+        if (signal?.aborted) throw signal.reason
+
         const url = BASE_API_URL + path
         const dt = new Date().getTime() / 1000
         const headers = {
@@ -165,27 +389,46 @@ module.exports = (options) => {
                 .update(key + secret + dt)
                 .digest('hex'),
         }
+        if (body !== undefined) headers['Content-Type'] = 'application/json'
+        // Not inside the `try`: a body that can't be converted is no network error
+        const json = JSON.stringify(body)
+        // Throws a TypeError for an invalid method, or a body with GET or HEAD. In
+        // `fetch`, the same error would look like a network error.
+        new Request(url, { method, body: json })
+
         // Look up the global on each request so replacing it later still works
         const send = customFetch ?? fetch
-        // Not AbortSignal.timeout(): its timer doesn't keep the process alive, so
-        // the process could exit with the request still pending
-        const controller = timeoutMs ? new AbortController() : undefined
-        const timer =
-            controller && setTimeout(() => controller.abort(), timeoutMs)
+        // One controller for the timeout and the caller's signal; whichever comes
+        // first decides the error. Not AbortSignal.timeout(): its timer doesn't keep
+        // the process alive, so the process could exit with the request pending.
+        const controller =
+            timeoutMs || signal ? new AbortController() : undefined
+        let timedOut = false
+        const onTimeout = () => {
+            timedOut = !controller.signal.aborted
+            controller.abort()
+        }
+        const onAbort = () => controller.abort(signal.reason)
+        const timer = timeoutMs ? setTimeout(onTimeout, timeoutMs) : undefined
+        signal?.addEventListener('abort', onAbort)
         let statusCode, text
         try {
             const response = await send(url, {
+                method,
                 headers,
+                body: json,
                 signal: controller?.signal,
             })
             statusCode = response.status
             text = await response.text()
         } catch (err) {
-            throw controller?.signal.aborted
-                ? timeoutError(`Request timed out after ${timeoutMs} ms.`, err)
-                : transportError(err)
+            if (!controller?.signal.aborted) throw transportError(err)
+            if (!timedOut) throw signal.reason
+            throw timeoutError(`Request timed out after ${timeoutMs} ms.`, err)
         } finally {
             clearTimeout(timer)
+            // The caller may use the same signal for many requests
+            signal?.removeEventListener('abort', onAbort)
         }
         try {
             return { statusCode, body: JSON.parse(text), isJson: true }
@@ -199,221 +442,28 @@ module.exports = (options) => {
         return { statusCode, body }
     }
 
-    const custom = async (path, queries) => {
-        const response = await request(path + qs(queries))
+    const custom = async (path, query, settings = {}) => {
+        checkSettings(settings)
+        const {
+            body,
+            method = body === undefined ? 'GET' : 'POST',
+            signal,
+            timeoutMs,
+        } = settings
+        const response = await request(withQuery(path, query), {
+            method,
+            body,
+            signal,
+            timeoutMs,
+        })
         return withResponse(response)
     }
 
-    return {
-        api,
-        custom,
-
-        searchByTerm: async (q, val = '', clean = false, fullText = false) => {
-            let queries = {
-                q: q,
-            }
-            if (val !== '') queries['val'] = val
-            if (clean) queries['clean'] = ''
-            if (fullText) queries['fullText'] = ''
-            return custom(PATH_SEARCH_BY_TERM, queries)
-        },
-        searchByTitle: async (q, val = '', clean = false, fullText = false) => {
-            let queries = {
-                q: q,
-            }
-            if (val !== '') queries['val'] = val
-            if (clean) queries['clean'] = ''
-            if (fullText) queries['fullText'] = ''
-            return custom(PATH_SEARCH_BY_TITLE, queries)
-        },
-        searchEpisodesByPerson: async (q, fullText = false) => {
-            let queries = {
-                q: q,
-            }
-            if (fullText) queries['fullText'] = ''
-            return custom(PATH_SEARCH_EPISODE_BY_PERSON, queries)
-        },
-
-        podcastsByFeedUrl: async (feedUrl) => {
-            return custom(PATH_PODCASTS_BY_FEED_URL, { url: feedUrl })
-        },
-        podcastsByFeedId: async (feedId) => {
-            return custom(PATH_PODCASTS_BY_FEED_ID, { id: feedId })
-        },
-        podcastsByFeedItunesId: async (itunesId) => {
-            return custom(PATH_PODCASTS_BY_ITUNES_ID, { id: itunesId })
-        },
-        podcastsByGUID: async (guid) => {
-            return custom(PATH_PODCASTS_BY_GUID, { guid: guid })
-        },
-        podcastsByTag: async () => {
-            return custom(PATH_PODCASTS_BY_TAG, { 'podcast-value': '' })
-        },
-        podcastsTrending: async (
-            max = 10,
-            since = null,
-            lang = null,
-            cat = null,
-            notcat = null,
-        ) => {
-            return custom(PATH_PODCASTS_TRENDING, {
-                max: max,
-                since: since,
-                lang: lang,
-                cat: cat,
-                notcat: notcat,
-            })
-        },
-        podcastsDead: async () => {
-            return custom(PATH_PODCASTS_DEAD)
-        },
-
-        addByFeedUrl: async (feedUrl, chash = null, itunesId = null) => {
-            return custom(PATH_ADD_BY_FEED_URL, {
-                url: feedUrl,
-                chash: chash,
-                itunesid: itunesId,
-            })
-        },
-        addByItunesId: async (itunesId) => {
-            return custom(PATH_ADD_BY_ITUNES_ID, { id: itunesId })
-        },
-
-        episodesByFeedId: async (
-            feedId,
-            since = null,
-            max = 10,
-            fullText = false,
-        ) => {
-            let queries = {
-                id: feedId,
-                since: since,
-                max: max,
-            }
-            if (fullText) queries['fullText'] = ''
-            return custom(PATH_EPISODES_BY_FEED_ID, queries)
-        },
-        episodesByFeedUrl: async (
-            feedUrl,
-            since = null,
-            max = 10,
-            fullText = false,
-        ) => {
-            let queries = {
-                url: feedUrl,
-                since: since,
-                max: max,
-            }
-            if (fullText) queries['fullText'] = ''
-            return custom(PATH_EPISODES_BY_FEED_URL, queries)
-        },
-        episodesByItunesId: async (
-            itunesId,
-            since = null,
-            max = 10,
-            fullText = false,
-        ) => {
-            let queries = {
-                id: itunesId,
-                since: since,
-                max: max,
-            }
-            if (fullText) queries['fullText'] = ''
-            return custom(PATH_EPISODES_BY_ITUNES_ID, queries)
-        },
-        episodesById: async (id, fullText = false) => {
-            let queries = {
-                id: id,
-            }
-            if (fullText) queries['fullText'] = ''
-            return custom(PATH_EPISODES_BY_ID, queries)
-        },
-        episodesRandom: async (
-            max = 1,
-            lang = null,
-            cat = null,
-            notcat = null,
-            fullText = false,
-        ) => {
-            let queries = {
-                max: max,
-                lang: lang,
-                cat: cat,
-                notcat: notcat,
-            }
-            if (fullText) queries['fullText'] = ''
-            return custom(PATH_EPISODES_RANDOM, queries)
-        },
-
-        recentFeeds: async (
-            max = 40,
-            since = null,
-            cat = null,
-            lang = null,
-            notcat = null,
-        ) => {
-            return custom(PATH_RECENT_FEEDS, {
-                max: max,
-                since: since,
-                lang: lang,
-                cat: cat,
-                notcat: notcat,
-            })
-        },
-        recentEpisodes: async (
-            max = 10,
-            excludeString = null,
-            before = null,
-            fullText = false,
-        ) => {
-            let queries = {
-                max: max,
-                excludeString: excludeString ? excludeString : null,
-                before: before,
-            }
-            if (fullText) queries['fullText'] = ''
-            return custom(PATH_RECENT_EPISODES, queries)
-        },
-        recentNewFeeds: async (max = 20, since = null) => {
-            return custom(PATH_RECENT_NEWFEEDS, {
-                max: max,
-                since: since,
-            })
-        },
-        recentSoundbites: async (max = 20) => {
-            return custom(PATH_RECENT_SOUNDBITES, {
-                max: max,
-            })
-        },
-
-        valueByFeedId: async (feedId) => {
-            return custom(PATH_VALUE_BY_FEED_ID, {
-                id: feedId,
-            })
-        },
-        valueByFeedUrl: async (feedUrl) => {
-            return custom(PATH_VALUE_BY_FEED_URL, {
-                url: feedUrl,
-            })
-        },
-
-        categoriesList: async () => {
-            return custom(PATH_CATEGORIES_LIST)
-        },
-
-        hubPubNotifyById: async (feedId) => {
-            let queries = {
-                id: feedId,
-            }
-            return custom(PATH_HUB_PUBNOTIFIY, queries)
-        },
-        hubPubNotifyByUrl: async (feedUrl) => {
-            let queries = {
-                url: feedUrl,
-            }
-            return custom(PATH_HUB_PUBNOTIFIY, queries)
-        },
+    const client = { api, custom }
+    for (const [name, endpoint] of Object.entries(ENDPOINTS)) {
+        client[name] = createMethod(name, endpoint, custom)
     }
+    return client
 }
 
 // Exposed so consumers can do `catch (e) { if (e instanceof PodcastIndexError) ... }`

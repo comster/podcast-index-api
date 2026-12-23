@@ -9,7 +9,8 @@ A lightweight, zero-dependency Node.js client for the
 
 - `index.js` is the whole implementation.
 - `index.d.ts` holds the hand-written TypeScript types.
-- `api-types.d.ts` holds the response types, generated from the official API spec.
+- `api-types.d.ts` holds the parameter and response types, generated from the
+  official API spec.
 - `README.md` covers usage, including ESM interop.
 
 ## Hard rules
@@ -22,9 +23,11 @@ A lightweight, zero-dependency Node.js client for the
   `--test-coverage-exclude`.
 - Keep `index.d.ts` in sync with every public API change in `index.js`.
 - **Never edit `api-types.d.ts` or `spec/pi_api.json` by hand.** See
-  [Response types](#response-types).
+  [Generated types](#generated-types).
 - Note user-visible changes in `CHANGELOG.md`.
 - Never commit real API keys or secrets.
+- **Never call `add/*` or `hub/pubnotify` on the live API**, in tests or by hand.
+  They write to the public index.
 
 ## Formatting
 
@@ -32,14 +35,32 @@ Prettier, configured by `.prettierrc.json` (4-space indent, no semicolons,
 single quotes) and `.prettierignore`. Run `npm ci` once to install the pinned
 Prettier, then `npm run format` before committing.
 
-## Response types
+## Endpoints
+
+Every endpoint in the spec under `/api/1.0` has a named method. An offline test
+compares them with `spec/pi_api.json`, so a newer spec shows what is missing. To
+add one:
+
+1. Add an entry to `ENDPOINTS` in `index.js`. Option names are the API's own
+   parameter names. Don't add defaults; the existing ones only keep the result
+   counts of v2, or make `newest` work. Add a new flag to `FLAGS`.
+2. Add the method to `PodcastIndexApi` in `index.d.ts`.
+3. Add a case to `CASES` in `test/unit.js` and a line to `Endpoints` in
+   `type-tests/esm.mts`.
+4. Compare live responses with the spec, also for lookups that find nothing, and
+   correct the types where they differ. If the endpoint only reads, add a test to
+   `test/api.js`.
+5. Add it to the method list in `README.md` and to `CHANGELOG.md`.
+
+## Generated types
 
 - `spec/pi_api.json` is an unmodified snapshot of the
   [official API spec](https://podcastindex-org.github.io/docs-api/pi_api.json).
 - `scripts/generate-types.js` turns it into `api-types.d.ts`. It leaves out
   `/static/*`, `/search` and `/lookup`.
 - `index.d.ts` is written by hand. It maps each method to an endpoint in
-  `api-types.d.ts` and makes the top-level response fields required.
+  `api-types.d.ts`, which gives its options and its response, and makes the
+  top-level response fields required.
 - Where the live API differs from the spec, add the correction to the
   "Corrections" block in `index.d.ts`, with an assertion in `type-tests/esm.mts`
   and, if it can be tested reliably, one in `test/api.js`.
@@ -63,7 +84,8 @@ npm run format:check && npm test
 ```
 
 `npm test` first runs `npm run types:check`, which fails if `api-types.d.ts` does
-not match the snapshot and then compiles `type-tests/`. After that, Node's
+not match the snapshot and then compiles `type-tests/`, with and without
+`exactOptionalPropertyTypes`. After that, Node's
 built-in test runner (`node --test`) runs every `.js` file under `test/`,
 including subfolders, and reports coverage for the source files. To narrow a run,
 pass a file or a flag: `npm test -- test/unit.js` or
@@ -87,7 +109,7 @@ pass a file or a flag: `npm test -- test/unit.js` or
 
 - `index.js`: implementation
 - `index.d.ts`: TypeScript declarations, written by hand
-- `api-types.d.ts`: response types, generated
+- `api-types.d.ts`: parameter and response types, generated
 - `spec/`: snapshot of the official API spec
 - `scripts/`: the type generator
 - `type-tests/`: sample consumers that check the types
