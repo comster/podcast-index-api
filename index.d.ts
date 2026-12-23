@@ -195,18 +195,25 @@ interface ParameterCorrections {
          * commas.
          */
         id: number | string
+        /**
+         * Return only the newest episode of each podcast. The API looks for them in
+         * the `max` latest episodes of all the podcasts together, and leaves out the
+         * podcasts that have none there. The client therefore sends `max: 1000` with
+         * it, unless you pass another `max`.
+         */
+        newest?: boolean | null | undefined
     }
     // The spec allows only a string, although these are feed IDs
     '/episodes/byguid': {
         /** The Podcast Index feed ID. */
-        feedid?: number | string | null
+        feedid?: number | string | null | undefined
     }
     '/recent/newfeeds': {
         /**
          * The Podcast Index feed ID to start from, or to go to when `desc` is set.
          * With it, the API ignores `since`.
          */
-        feedid?: number | string | null
+        feedid?: number | string | null | undefined
     }
     // Required in the spec
     '/add/byfeedurl': {
@@ -214,7 +221,7 @@ interface ParameterCorrections {
          * The md5 hash of some fields of the feed, in hex format. It makes it easier
          * for the API to find duplicates. The API docs say how to compute it.
          */
-        chash?: string | null
+        chash?: string | null | undefined
     }
     // Optional in the spec, but nothing works without them
     '/add/byitunesid': {
@@ -314,7 +321,8 @@ type TimeSplitResponse = Fixed<
 /**
  * The options of a method: the endpoint's query parameters, except `pretty`, which
  * only changes the whitespace of the JSON. The optional ones can be null as well,
- * which sends nothing, not even the client's default.
+ * which sends nothing, not even the client's default. `undefined` is spelled out for
+ * projects that use `exactOptionalPropertyTypes`.
  */
 type EndpointOptions<Path extends keyof paths> = Fixed<
     {
@@ -322,10 +330,21 @@ type EndpointOptions<Path extends keyof paths> = Fixed<
             SpecQuery<Path>,
             K
         >
-            ? SpecQuery<Path>[K] | null
+            ? SpecQuery<Path>[K] | null | undefined
             : SpecQuery<Path>[K]
     },
     Path extends keyof ParameterCorrections ? ParameterCorrections[Path] : {}
+>
+
+/** `T` with at least one of its optional `Keys` set. */
+type WithOneOf<T, Keys extends keyof T> = {
+    [Key in Keys]: Flatten<Omit<T, Key> & { [K in Key]-?: NonNullable<T[Key]> }>
+}[Keys]
+
+/** The options of `podcastsByTag` besides the tags. */
+type TagPage = Omit<
+    EndpointOptions<'/podcasts/bytag'>,
+    'podcast-value' | 'podcast-valueTimeSplit'
 >
 
 /** The options of a method whose endpoint has no parameters. */
@@ -439,12 +458,12 @@ declare namespace podcastIndexApi {
          * `fetch` still apply: 10 seconds to connect, 300 seconds for the
          * headers and 300 seconds between body chunks.
          */
-        timeoutMs?: number
+        timeoutMs?: number | undefined
         /**
          * Replaces the global `fetch`, for example to use a proxy. It must
          * honor `signal` for timeouts and cancellation to work.
          */
-        fetch?: PodcastIndexFetch
+        fetch?: PodcastIndexFetch | undefined
     }
 
     /** Settings for one request, the second argument of every named method. */
@@ -453,20 +472,23 @@ declare namespace podcastIndexApi {
          * An `AbortSignal` that cancels the request. The method then rejects with
          * the signal's own `reason`, not with a `PodcastIndexError`.
          */
-        signal?: {
-            readonly aborted: boolean
-            readonly reason: any
-            addEventListener(type: 'abort', listener: () => void): void
-            removeEventListener(type: 'abort', listener: () => void): void
-        } | null
+        signal?:
+            | {
+                  readonly aborted: boolean
+                  readonly reason: any
+                  addEventListener(type: 'abort', listener: () => void): void
+                  removeEventListener(type: 'abort', listener: () => void): void
+              }
+            | null
+            | undefined
         /** Replaces the client's `timeoutMs` for this request. */
-        timeoutMs?: number
+        timeoutMs?: number | undefined
     }
 
     /** Settings for one request of `custom()`, its third argument. */
     interface PodcastIndexCustomSettings extends PodcastIndexRequestSettings {
         /** Defaults to `'POST'` when there is a `body`, else to `'GET'`. */
-        method?: string
+        method?: string | undefined
         /** Sent as JSON. */
         body?: unknown
     }
@@ -502,7 +524,8 @@ declare namespace podcastIndexApi {
 
         /**
          * Call an arbitrary endpoint path. In the query, `true` sends a flag, and
-         * `false`, `null` and `undefined` send nothing.
+         * `false`, `null` and `undefined` send nothing. Other values must be strings
+         * or numbers.
          */
         custom(
             path: string,
@@ -564,18 +587,33 @@ declare namespace podcastIndexApi {
         podcastsByTag(
             options: {
                 'podcast-valueTimeSplit': true
-                'podcast-value'?: false | null
-            } & Omit<
-                EndpointOptions<'/podcasts/bytag'>,
-                'podcast-value' | 'podcast-valueTimeSplit'
-            >,
+                'podcast-value'?: false | null | undefined
+            } & TagPage,
             settings?: PodcastIndexRequestSettings,
         ): Promise<TimeSplitResponse>
         /** Sends `podcast-value` unless `podcast-valueTimeSplit` is set. */
         podcastsByTag(
-            options?: EndpointOptions<'/podcasts/bytag'>,
+            options?: (
+                | {
+                      'podcast-value'?: boolean | null | undefined
+                      'podcast-valueTimeSplit'?: false | null | undefined
+                  }
+                | {
+                      'podcast-value': true
+                      'podcast-valueTimeSplit'?: boolean | null | undefined
+                  }
+            ) &
+                TagPage,
             settings?: PodcastIndexRequestSettings,
         ): Promise<EndpointResponse<'/podcasts/bytag'>>
+        /**
+         * For tags that are only known at runtime. Check for `total` to tell the two
+         * responses apart: `'total' in response`.
+         */
+        podcastsByTag(
+            options: EndpointOptions<'/podcasts/bytag'>,
+            settings?: PodcastIndexRequestSettings,
+        ): Promise<EndpointResponse<'/podcasts/bytag'> | TimeSplitResponse>
         /**
          * The API ignores `max` and returns every podcast with the medium, which can
          * be thousands.
@@ -629,7 +667,10 @@ declare namespace podcastIndexApi {
          * episode is only unique within its podcast.
          */
         episodesByGUID(
-            options: EndpointOptions<'/episodes/byguid'>,
+            options: WithOneOf<
+                EndpointOptions<'/episodes/byguid'>,
+                'podcastguid' | 'feedid' | 'feedurl'
+            >,
             settings?: PodcastIndexRequestSettings,
         ): Promise<EndpointResponse<'/episodes/byguid'>>
         episodesLive(

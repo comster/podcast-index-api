@@ -33,7 +33,7 @@
         "test": "npm run types:check && node --test --test-force-exit --experimental-test-coverage --test-coverage-exclude=\"test/**\"",
         "types:generate": "node scripts/generate-types.js",
         "types:update": "node scripts/generate-types.js --update",
-        "types:check": "node scripts/generate-types.js --check && tsc -p type-tests",
+        "types:check": "node scripts/generate-types.js --check && tsc -p type-tests && tsc -p type-tests --exactOptionalPropertyTypes",
         "format": "prettier --write .",
         "format:check": "prettier --check .",
         "prepublishOnly": "npm run format:check && npm test",

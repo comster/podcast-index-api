@@ -84,7 +84,8 @@ npm run format:check && npm test
 ```
 
 `npm test` first runs `npm run types:check`, which fails if `api-types.d.ts` does
-not match the snapshot and then compiles `type-tests/`. After that, Node's
+not match the snapshot and then compiles `type-tests/`, with and without
+`exactOptionalPropertyTypes`. After that, Node's
 built-in test runner (`node --test`) runs every `.js` file under `test/`,
 including subfolders, and reports coverage for the source files. To narrow a run,
 pass a file or a flag: `npm test -- test/unit.js` or

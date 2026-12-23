@@ -183,6 +183,23 @@ expectTrue<Equal<Options<'addByFeedUrl'>['chash'], string | null | undefined>>()
 expectTrue<Equal<Options<'addByItunesId'>['id'], number>>()
 // @ts-expect-error: the API needs it, although the spec says it is optional
 api.podcastsByMedium({})
+api.episodesByGUID({ guid: 'g', podcastguid: 'p' })
+api.episodesByGUID({ guid: 'g', feedurl: 'u', feedid: null, fulltext: true })
+// @ts-expect-error: the API needs the podcast as well
+api.episodesByGUID({ guid: 'g' })
+// @ts-expect-error: null sends nothing
+api.episodesByGUID({ guid: 'g', podcastguid: null })
+
+// `undefined` is allowed too, which matters with `exactOptionalPropertyTypes`
+declare const maybe: { max: number | undefined; clean: boolean | undefined }
+api.searchByTerm({ q: 'batman', ...maybe })
+api.recentNewFeeds({ feedid: undefined })
+api.episodesByFeedId({ id: 75075, newest: undefined })
+api.addByFeedUrl({ url: 'https://example.com/feed.xml', chash: undefined })
+api.podcastsByTag({ 'podcast-value': undefined })
+api.categoriesList({}, { signal: undefined, timeoutMs: undefined })
+api.custom('x', {}, { method: undefined, body: undefined })
+podcastIndexApi({ ...options, timeoutMs: undefined, fetch: undefined })
 
 // ---- Request settings ----
 
@@ -325,6 +342,33 @@ const bothTags = await api.podcastsByTag({
 })
 expectTrue<Equal<typeof bothTags.total, number>>()
 use(bothTags.feeds[0], undefined)
+
+// Tags that are only known at runtime can give either response
+declare const flag: boolean
+const eitherTag = await api.podcastsByTag({ 'podcast-valueTimeSplit': flag })
+// @ts-expect-error: `value` may be a string
+eitherTag.feeds[0]?.value?.destinations
+// @ts-expect-error: may not be there
+eitherTag.total
+if ('total' in eitherTag) {
+    expectTrue<Equal<typeof eitherTag.total, number>>()
+    use(eitherTag.feeds[0], undefined)
+} else {
+    expectTrue<
+        Equal<(typeof eitherTag.feeds)[number]['value'], string | undefined>
+    >()
+}
+for (const known of [
+    await api.podcastsByTag({ max: 3 }),
+    await api.podcastsByTag({ 'podcast-value': flag }),
+    await api.podcastsByTag({ 'podcast-valueTimeSplit': false }),
+    await api.podcastsByTag({
+        'podcast-value': true,
+        'podcast-valueTimeSplit': flag,
+    }),
+]) {
+    expectTrue<Equal<typeof known.total, number>>()
+}
 
 const batch = await api.valueBatchByEpisodeGUID({ episodes: {} })
 expectTrue<Equal<(typeof batch.value)[number]['value'], Value | undefined>>()
