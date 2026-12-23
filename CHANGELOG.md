@@ -4,6 +4,43 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 3.0.0 (unreleased)
+
+**This version contains breaking changes.**
+
+### Changed (breaking)
+
+- **The factory takes one options object:**
+  `podcastIndexApi({ key, secret, userAgent })`. Positional arguments are
+  removed; a v2-style call throws a `TypeError` that shows the new form.
+- **Every failed request now rejects with `PodcastIndexError`.** Named methods
+  and `custom()` reject on any status of 400 or higher and on a boolean
+  `status: false`. Before, only HTTP 500 and `status: "false"` rejected, so a
+  401, 429 or 503 with a JSON body looked like a success.
+- **Network failures reject with `PodcastIndexError`** instead of a bare
+  `TypeError: fetch failed`. `code` is `undefined` and the original error is in
+  `cause`.
+- **Requests time out after 30 seconds.** Before, the library set no limit.
+  Change it with the `timeoutMs` option; `0` turns it off. The limits of
+  Node's built-in `fetch`, such as 10 seconds to connect, still apply. For every
+  timeout, `err.cause.name` is `'TimeoutError'`.
+- **A key or User-Agent that is not a valid HTTP header value** makes the factory
+  throw a `TypeError`. Before, each request rejected.
+- **`api()` resolves for every HTTP response**, as documented. A body that is
+  not JSON is returned as text instead of causing a rejection.
+
+### Added
+
+- `timeoutMs` option.
+- `fetch` option to replace the global `fetch`, for example to use a proxy.
+
+### Fixed
+
+- A JSON `null` body no longer causes a `TypeError`.
+- The error message for a plain-text response is only its first line. The API
+  repeats the request headers further down when the local clock is off, so the
+  API key and signature could end up in logs.
+
 ## [2.0.0]
 
 A modernization release. **This version contains breaking changes.**

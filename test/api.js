@@ -16,11 +16,11 @@ const live = {
     timeout: 10000,
 }
 const api = hasCreds
-    ? lib(
-          process.env.PODCASTINDEX_API_KEY,
-          process.env.PODCASTINDEX_API_SECRET,
-          USER_AGENT,
-      )
+    ? lib({
+          key: process.env.PODCASTINDEX_API_KEY,
+          secret: process.env.PODCASTINDEX_API_SECRET,
+          userAgent: USER_AGENT,
+      })
     : null
 
 const SEARCH_TERM = 'The Joe Rogan Experience'

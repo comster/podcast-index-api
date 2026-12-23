@@ -5,11 +5,12 @@ const querystring = require('querystring')
 // API docs: https://podcastindex-org.github.io/docs-api/#get-/search/byterm
 //
 
-// Error thrown for a failed API request. Carries the HTTP `code` and, when the
-// server returned a JSON error payload, the parsed `body`.
+// Error thrown for a failed API request. Carries the HTTP `code` (undefined when
+// no full response arrived), the parsed `body` when the server sent JSON, and a
+// `cause`: the original error for network failures, a TimeoutError for timeouts.
 class PodcastIndexError extends Error {
-    constructor(message, code, body) {
-        super(message)
+    constructor(message, code, body, options) {
+        super(message, options)
         this.name = 'PodcastIndexError'
         this.code = code
         this.body = body
@@ -17,6 +18,18 @@ class PodcastIndexError extends Error {
 }
 
 const BASE_API_URL = 'https://api.podcastindex.org/api/1.0/'
+
+const DEFAULT_TIMEOUT_MS = 30000
+// Node's timers overflow above this and fire almost immediately
+const MAX_TIMEOUT_MS = 2 ** 31 - 1
+// Timeouts of the transport itself: Node's built-in fetch has limits of its own,
+// such as 10 seconds to connect, whatever `timeoutMs` says
+const TRANSPORT_TIMEOUT_CODES = [
+    'ETIMEDOUT',
+    'UND_ERR_CONNECT_TIMEOUT',
+    'UND_ERR_HEADERS_TIMEOUT',
+    'UND_ERR_BODY_TIMEOUT',
+]
 
 const PATH_SEARCH_BY_TERM = 'search/byterm'
 const PATH_SEARCH_BY_TITLE = 'search/bytitle'
@@ -54,24 +67,62 @@ const qs = (o) => {
     return '?' + querystring.stringify(params)
 }
 
-const withResponse = (response) => {
-    // Check for success or failure and surface a predictable error
-    const body = response.body
-    if (
-        response.statusCode === 500 ||
-        (body.hasOwnProperty('status') && body.status === 'false')
-    ) {
-        // Use the server's error description when present
-        const message = body.hasOwnProperty('description')
-            ? body.description
-            : 'Request failed.'
-        throw new PodcastIndexError(message, response.statusCode, body)
-    }
-    // Success // 200
-    return body
+// Return the body of a successful response, or throw a predictable error. The API
+// can report a failure with HTTP 200, so check the body's own status as well.
+const withResponse = ({ statusCode, body, isJson }) => {
+    // The API documents a JSON 302 as a success of the add endpoints
+    const httpOk = statusCode >= 200 && statusCode < 400
+    const status = body?.status
+    if (httpOk && isJson && status !== 'false' && status !== false) return body
+
+    // Auth/WAF errors come back as plain text or HTML instead of JSON. Use only the
+    // first line: the API can echo the key and signature further down.
+    const message = isJson
+        ? body?.description
+        : body.trim().split(/\r?\n/, 1)[0]
+    throw new PodcastIndexError(
+        message || 'Request failed.',
+        statusCode,
+        isJson ? body : undefined,
+    )
 }
 
-module.exports = (key, secret, userAgent) => {
+const timeoutError = (message, cause) =>
+    new PodcastIndexError(message, undefined, undefined, {
+        cause: new DOMException(message, { name: 'TimeoutError', cause }),
+    })
+
+// Turn whatever the transport threw into a predictable error
+const transportError = (err) => {
+    const code = err?.cause?.code
+    if (TRANSPORT_TIMEOUT_CODES.includes(code)) {
+        return timeoutError(`Request timed out (${code}).`, err)
+    }
+    // The built-in fetch only says "fetch failed"; its cause says why
+    const reason = code || err?.cause?.message || err?.message || String(err)
+    return new PodcastIndexError(
+        `Network error: ${reason}`,
+        undefined,
+        undefined,
+        { cause: err },
+    )
+}
+
+module.exports = (options) => {
+    // Don't echo the arguments: a v2-style call passes the secret here
+    if (typeof options !== 'object' || options === null) {
+        throw new TypeError(
+            'Expected a single options object: podcastIndexApi({ key, secret, userAgent })',
+        )
+    }
+    const {
+        key,
+        secret,
+        userAgent,
+        timeoutMs = DEFAULT_TIMEOUT_MS,
+        fetch: customFetch,
+    } = options
+
     // A User-Agent is required: the API rejects requests with a missing or
     // generic/sample User-Agent, so callers must supply their own.
     if (!key || !secret || !userAgent) {
@@ -79,37 +130,77 @@ module.exports = (key, secret, userAgent) => {
             'API Key, Secret, and User-Agent are required from https://api.podcastindex.org/',
         )
     }
+    if (
+        !Number.isInteger(timeoutMs) ||
+        timeoutMs < 0 ||
+        timeoutMs > MAX_TIMEOUT_MS
+    ) {
+        throw new RangeError(
+            `timeoutMs must be an integer from 0 to ${MAX_TIMEOUT_MS} (0 turns this limit off)`,
+        )
+    }
+    if (customFetch !== undefined && typeof customFetch !== 'function') {
+        throw new TypeError('fetch must be a function')
+    }
+    try {
+        new Headers({ 'User-Agent': userAgent, 'X-Auth-Key': key })
+    } catch {
+        // Don't pass the original on: its message can contain the key
+        throw new TypeError(
+            'key and userAgent must be valid HTTP header values (no line breaks, emoji or other non-Latin-1 characters)',
+        )
+    }
 
-    // Signed request against the API using the built-in fetch (Node >=22).
-    // Returns { statusCode, body } so withResponse() can stay unchanged.
-    const api = async (path) => {
+    // Signed request against the API. Resolves for every HTTP response, with the
+    // body as text when it isn't JSON. Rejects only when no full response arrived.
+    const request = async (path) => {
+        const url = BASE_API_URL + path
         const dt = new Date().getTime() / 1000
-        const response = await fetch(BASE_API_URL + path, {
-            headers: {
-                'User-Agent': userAgent,
-                'X-Auth-Date': String(dt),
-                'X-Auth-Key': key,
-                Authorization: crypto
-                    .createHash('sha1')
-                    .update(key + secret + dt)
-                    .digest('hex'),
-            },
-        })
-        // Auth/WAF errors come back as plain text or HTML, so fall back to a
-        // predictable { message, code } error when the body isn't JSON.
-        const text = await response.text()
+        const headers = {
+            'User-Agent': userAgent,
+            'X-Auth-Date': String(dt),
+            'X-Auth-Key': key,
+            Authorization: crypto
+                .createHash('sha1')
+                .update(key + secret + dt)
+                .digest('hex'),
+        }
+        // Look up the global on each request so replacing it later still works
+        const send = customFetch ?? fetch
+        // Not AbortSignal.timeout(): its timer doesn't keep the process alive, so
+        // the process could exit with the request still pending
+        const controller = timeoutMs ? new AbortController() : undefined
+        const timer =
+            controller && setTimeout(() => controller.abort(), timeoutMs)
+        let statusCode, text
         try {
-            return { statusCode: response.status, body: JSON.parse(text) }
+            const response = await send(url, {
+                headers,
+                signal: controller?.signal,
+            })
+            statusCode = response.status
+            text = await response.text()
         } catch (err) {
-            throw new PodcastIndexError(
-                text || 'Request failed.',
-                response.status,
-            )
+            throw controller?.signal.aborted
+                ? timeoutError(`Request timed out after ${timeoutMs} ms.`, err)
+                : transportError(err)
+        } finally {
+            clearTimeout(timer)
+        }
+        try {
+            return { statusCode, body: JSON.parse(text), isJson: true }
+        } catch {
+            return { statusCode, body: text, isJson: false }
         }
     }
 
+    const api = async (path) => {
+        const { statusCode, body } = await request(path)
+        return { statusCode, body }
+    }
+
     const custom = async (path, queries) => {
-        const response = await api(path + qs(queries))
+        const response = await request(path + qs(queries))
         return withResponse(response)
     }
 
