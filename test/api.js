@@ -234,9 +234,9 @@ test('Recent Episodes', live, async () => {
     assert.equal(results.count, RECENT_EPISODES_COUNT)
     assert.equal(results.max, RECENT_EPISODES_COUNT.toString())
     assert.equal(results.items.length, RECENT_EPISODES_COUNT)
-    assert.ok(!results.items[0].title.includes(RECENT_EPISODES_EXCLUDE))
-    assert.ok(!results.items[1].title.includes(RECENT_EPISODES_EXCLUDE))
-    assert.ok(!results.items[2].title.includes(RECENT_EPISODES_EXCLUDE))
+    for (const { title } of results.items) {
+        assert.ok(!(title ?? '').includes(RECENT_EPISODES_EXCLUDE))
+    }
 })
 
 test('Recent New Feeds', live, async () => {
@@ -273,8 +273,8 @@ test('Categories list', live, async () => {
     assert.equal(results.feeds[0].name, 'Arts')
 })
 
-// test('Hub pun notify', live, async () => {
-//     const results = await api.hubPubNotify(75075)
+// test('Hub pub notify', live, async () => {
+//     const results = await api.hubPubNotifyById(75075)
 //     assert.equal(results.status, 'true')
 //     assert.equal(results.description, 'Feed marked for immediate update.')
 // })

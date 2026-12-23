@@ -27,7 +27,7 @@
         "prettier": "^3.10.3"
     },
     "scripts": {
-        "test": "node --test --experimental-test-coverage --test-coverage-exclude=\"test/**\" \"test/*.js\"",
+        "test": "node --test --test-force-exit --experimental-test-coverage --test-coverage-exclude=\"test/**\"",
         "format": "prettier --write .",
         "format:check": "prettier --check .",
         "prepublishOnly": "npm run format:check && npm test",

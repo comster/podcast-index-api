@@ -17,7 +17,8 @@ A lightweight, zero-dependency Node.js client for the
 - **Zero runtime dependencies.** `dependencies` in `package.json` stays empty;
   add dev dependencies only. Use Node built-ins (global `fetch`, `crypto`,
   `querystring`) instead of packages.
-- **Node >= 22** (see `engines`).
+- **Node >= 22** (see `engines`). Running the tests needs Node >= 22.5, for
+  `--test-coverage-exclude`.
 - Keep `index.d.ts` in sync with every public API change in `index.js`.
 - Note user-visible changes in `CHANGELOG.md`.
 - Never commit real API keys or secrets.
@@ -36,8 +37,10 @@ Mirrors `prepublishOnly`; run it before every commit:
 npm run format:check && npm test
 ```
 
-Node's built-in test runner (`node --test`) runs every `.js` file directly under
-`test/` and reports coverage for the source files:
+Node's built-in test runner (`node --test`) runs every `.js` file under `test/`,
+including subfolders, and reports coverage for the source files. To narrow a run,
+pass a file or a flag: `npm test -- test/unit.js` or
+`npm test -- --test-name-pattern="non-JSON"`.
 
 - `test/unit.js` is offline and stubs `fetch`.
 - `test/api.js` hits the live API and skips itself unless both

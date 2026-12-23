@@ -12,6 +12,7 @@ const KEY = 'test-key'
 const SECRET = 'test-secret'
 const USER_AGENT = 'podcast-index-api/unit-test'
 const BASE = 'https://api.podcastindex.org/api/1.0/'
+const realFetch = globalThis.fetch
 
 // Stub global fetch with a single response. `body` may be an object (sent as
 // JSON) or a raw string (e.g. an HTML error page). Returns the mocked function.
@@ -25,6 +26,8 @@ function stubFetch(status, body) {
 
 afterEach(() => {
     mock.restoreAll()
+    // restoreAll() leaves the first stub in place when a test stubs fetch twice
+    globalThis.fetch = realFetch
 })
 
 describe('factory validation', () => {
