@@ -351,7 +351,7 @@ v3.0.0 changes how you call the library, so every caller has to be updated. Brea
     const api = podcastIndexApi({ key, secret, userAgent })
     ```
 
-    It also throws a `TypeError` for a key or User-Agent that is not a valid HTTP header value, such as one with a line break or an emoji. In v2, each request rejected instead.
+    It also throws a `TypeError` for a key or User-Agent that is not a valid HTTP header value, such as one with an emoji or with a line break in the middle. In v2, each request rejected instead. A line break or space at the start or end is not reported, but in the key or secret it makes the signature wrong, so trim values that you read from a file.
 
 - **Every named method takes one options object**, with the API's own parameter names. The method names are the same. A call with positional arguments rejects with a `TypeError` that shows the new form.
 
@@ -390,8 +390,8 @@ v3.0.0 changes how you call the library, so every caller has to be updated. Brea
     // v2
     await api.custom('search/byterm', clean ? { q, clean: '' } : { q })
     await api.custom('podcasts/trending', { cat: ['News', 'Comedy'] })
-    // v3
-    await api.custom('search/byterm', { q, clean })
+    // v3: Boolean(), because `0` and `''` are sent and turn the filter on
+    await api.custom('search/byterm', { q, clean: Boolean(clean) })
     await api.custom('podcasts/trending', { cat: 'News,Comedy' })
     ```
 
@@ -427,18 +427,22 @@ v3.0.0 changes how you call the library, so every caller has to be updated. Brea
     const api = podcastIndexApi({ key, secret, userAgent, timeoutMs: 0 })
     ```
 
-- **`api(path)` resolves for every HTTP response**, with `body` as text when it is not JSON. In v2 it rejected in that case.
+- **`api(path)` resolves for every HTTP response**, with `body` as text when it is not JSON. In v2 it rejected in that case. It still rejects for a network failure or a timeout.
 
     ```js
     // v2
     try {
         const { statusCode, body } = await api.api('stats/current')
     } catch (err) {
-        console.error(err.code, err.message) // not JSON
+        console.error(err.code, err.message) // not JSON, or a network failure
     }
     // v3
-    const { statusCode, body } = await api.api('stats/current')
-    if (typeof body === 'string') console.error(statusCode, body) // not JSON
+    try {
+        const { statusCode, body } = await api.api('stats/current')
+        if (typeof body === 'string') console.error(statusCode, body) // not JSON
+    } catch (err) {
+        console.error(err.message) // a network failure or timeout
+    }
     ```
 
 - **TypeScript: named methods resolve to typed responses.** In v2 they resolved to `any`, so the compiler may now report code that it accepted before. See [TypeScript](#typescript).
