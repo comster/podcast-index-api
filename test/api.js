@@ -129,6 +129,35 @@ test('Search music by term', live, async () => {
     for (const feed of results.feeds) assert.equal(feed.medium, 'music')
 })
 
+test('iTunes search', live, async () => {
+    const { resultCount, results } = await api.itunesSearch({ term: 'batman' })
+    assert.ok(results.length > 0)
+    assert.equal(resultCount, results.length)
+    for (const result of results) {
+        assert.equal(result.kind, 'podcast')
+        assert.equal(typeof result.collectionId, 'number')
+        assert.equal(typeof result.feedUrl, 'string')
+    }
+})
+
+test('iTunes lookup', live, async () => {
+    // the prefix is allowed, although the spec says that the ID is a number
+    for (const id of [FEED_ITUNES_ID, `id${FEED_ITUNES_ID}`]) {
+        const { resultCount, results } = await api.itunesLookup({ id })
+        assert.equal(resultCount, 1)
+        assert.equal(results.length, 1)
+        assert.equal(results[0].collectionId, FEED_ITUNES_ID)
+        assert.equal(results[0].collectionName, FEED_TITLE)
+    }
+})
+
+test('iTunes lookup not found', live, async () => {
+    assert.deepEqual(await api.itunesLookup({ id: FEED_ITUNES_ID_NOT_FOUND }), {
+        resultCount: 0,
+        results: [],
+    })
+})
+
 test('Search limited to podcasts with an iTunes ID', live, async () => {
     const query = { q: 'batman', max: 60 }
     const withoutItunesId = ({ feeds }) =>

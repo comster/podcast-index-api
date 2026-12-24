@@ -5,6 +5,7 @@ import podcastIndexApi from 'podcast-index-api'
 import type {
     Category,
     Episode,
+    ItunesPodcast,
     Person,
     Podcast,
     PodcastIndexApi,
@@ -64,6 +65,8 @@ interface Endpoints {
     searchByTitle: '/search/bytitle'
     searchEpisodesByPerson: '/search/byperson'
     searchMusicByTerm: '/search/music/byterm'
+    itunesSearch: '/search'
+    itunesLookup: '/lookup'
     podcastsByFeedUrl: '/podcasts/byfeedurl'
     podcastsByFeedId: '/podcasts/byfeedid'
     podcastsByFeedItunesId: '/podcasts/byitunesid'
@@ -162,7 +165,22 @@ api.valueBatchByEpisodeGUID({
 // @ts-expect-error: the GUIDs go in an option
 api.podcastsBatchByGUID(['917393e3-1b1e-5cef-ace4-edaa54e1f810'])
 
+// @ts-expect-error: term is required
+api.itunesSearch({})
+// @ts-expect-error: the API ignores Apple's other parameters
+api.itunesSearch({ term: 'batman', limit: 2 })
+// @ts-expect-error: id is required
+api.itunesLookup({ entity: 'podcast' })
+// @ts-expect-error: the only entity in the spec is `podcast`
+api.itunesLookup({ id: 1636765656, entity: 'album' })
+
 // Corrections to the parameters in the spec
+api.itunesLookup({ id: 1636765656 })
+api.itunesLookup({ id: 'id1636765656', entity: undefined })
+expectTrue<Equal<Options<'itunesLookup'>['id'], number | string>>()
+expectTrue<
+    Equal<Options<'itunesLookup'>['entity'], 'podcast' | null | undefined>
+>()
 api.episodesByFeedId({ id: '75075,920666', newest: true })
 api.episodesByGUID({ guid: 'PC2084', feedid: 920666 })
 api.recentNewFeeds({ feedid: 920666, desc: true })
@@ -238,6 +256,12 @@ const added = await api.addByFeedUrl({
 expectTrue<Equal<typeof added.feedId, number>>()
 const notified = await api.hubPubNotifyById({ id: 75075 })
 expectTrue<Equal<typeof notified.description, string>>()
+
+const { results, resultCount } = await api.itunesSearch({ term: 'batman' })
+expectTrue<Equal<typeof resultCount, number>>()
+expectTrue<Equal<typeof results, ItunesPodcast[]>>()
+expectTrue<Equal<ItunesPodcast['collectionId'], number | undefined>>()
+expectTrue<Equal<Result<'itunesLookup'>['results'], ItunesPodcast[]>>()
 
 // ---- Lookups by ID that find nothing return an empty array ----
 

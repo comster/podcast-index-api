@@ -17,7 +17,8 @@ class PodcastIndexError extends Error {
     }
 }
 
-const BASE_API_URL = 'https://api.podcastindex.org/api/1.0/'
+const SITE_URL = 'https://api.podcastindex.org/'
+const BASE_API_URL = `${SITE_URL}api/1.0/`
 
 const DEFAULT_TIMEOUT_MS = 30000
 // Node's timers overflow above this and fire almost immediately
@@ -56,6 +57,8 @@ const FLAGS = [
 //   that returns them for the caller's options. New methods have none, so the API's
 //   own defaults apply.
 // - `body`: the option to send as the JSON body of a POST request
+// - `siteRoot`: whether the path is on the root of the site instead of under
+//   `/api/1.0`. Such an endpoint needs no key, so the request isn't signed.
 const ENDPOINTS = {
     searchByTerm: {
         path: 'search/byterm',
@@ -72,6 +75,16 @@ const ENDPOINTS = {
     searchMusicByTerm: {
         path: 'search/music/byterm',
         args: 'q, val, max, clean, fulltext',
+    },
+
+    // These two imitate Apple's iTunes API
+    itunesSearch: { path: 'search', args: 'term', siteRoot: true },
+    itunesLookup: {
+        path: 'lookup',
+        args: 'id',
+        // Required in the spec, although the API also answers without it
+        defaults: { entity: 'podcast' },
+        siteRoot: true,
     },
 
     podcastsByFeedUrl: { path: 'podcasts/byfeedurl', args: 'url' },
@@ -289,10 +302,16 @@ const checkOptions = (options) => {
     }
 }
 
-// Build the named method for an entry of ENDPOINTS
-const createMethod =
-    (name, { path, args = '', defaults = {}, body: bodyOption }, custom) =>
-    async (...received) => {
+// Build the named method for an entry of ENDPOINTS. `call` sends its request.
+const createMethod = (name, endpoint, call) => {
+    const {
+        path,
+        args = '',
+        defaults = {},
+        body: bodyOption,
+        siteRoot,
+    } = endpoint
+    return async (...received) => {
         const [options = {}, settings = {}] = received
         // A v2-style call. Without this check, the API would answer some of them
         // as if the arguments had not been passed.
@@ -322,13 +341,16 @@ const createMethod =
         }
 
         const { signal, timeoutMs } = settings
-        if (!bodyOption) return custom(path, query, { signal, timeoutMs })
-
-        const body = query[bodyOption]
-        delete query[bodyOption]
-        // Not left to custom(): without a body it would send a GET request
-        return custom(path, query, { method: 'POST', body, signal, timeoutMs })
+        const init = { signal, timeoutMs, siteRoot }
+        if (bodyOption) {
+            // Also without a body, so that the API reports what is missing
+            init.method = 'POST'
+            init.body = query[bodyOption]
+            delete query[bodyOption]
+        }
+        return call(path, query, init)
     }
+}
 
 module.exports = (options) => {
     // Don't echo the arguments: a v2-style call passes the secret here
@@ -365,12 +387,19 @@ module.exports = (options) => {
         )
     }
 
-    // Signed request against the API. Resolves for every HTTP response, with the
-    // body as text when it isn't JSON. Rejects when no full response arrived, or
-    // with the reason of the caller's `signal` when that aborts.
+    // Request against the API, signed unless it goes to the site root. Resolves for
+    // every HTTP response, with the body as text when it isn't JSON. Rejects when no
+    // full response arrived, or with the reason of the caller's `signal` when that
+    // aborts.
     const request = async (
         path,
-        { method = 'GET', body, signal, timeoutMs = clientTimeoutMs } = {},
+        {
+            method = 'GET',
+            body,
+            signal,
+            timeoutMs = clientTimeoutMs,
+            siteRoot = false,
+        } = {},
     ) => {
         checkTimeoutMs(timeoutMs)
         if (signal != null && typeof signal.addEventListener !== 'function') {
@@ -378,16 +407,16 @@ module.exports = (options) => {
         }
         if (signal?.aborted) throw signal.reason
 
-        const url = BASE_API_URL + path
-        const dt = new Date().getTime() / 1000
-        const headers = {
-            'User-Agent': userAgent,
-            'X-Auth-Date': String(dt),
-            'X-Auth-Key': key,
-            Authorization: crypto
+        const url = (siteRoot ? SITE_URL : BASE_API_URL) + path
+        const headers = { 'User-Agent': userAgent }
+        if (!siteRoot) {
+            const dt = new Date().getTime() / 1000
+            headers['X-Auth-Date'] = String(dt)
+            headers['X-Auth-Key'] = key
+            headers.Authorization = crypto
                 .createHash('sha1')
                 .update(key + secret + dt)
-                .digest('hex'),
+                .digest('hex')
         }
         if (body !== undefined) headers['Content-Type'] = 'application/json'
         // Not inside the `try`: a body that can't be converted is no network error
@@ -442,6 +471,11 @@ module.exports = (options) => {
         return { statusCode, body }
     }
 
+    // What custom() and the named methods share. Not custom() itself, because
+    // `siteRoot` is no setting for callers.
+    const call = async (path, query, init) =>
+        withResponse(await request(withQuery(path, query), init))
+
     const custom = async (path, query, settings = {}) => {
         checkSettings(settings)
         const {
@@ -450,18 +484,12 @@ module.exports = (options) => {
             signal,
             timeoutMs,
         } = settings
-        const response = await request(withQuery(path, query), {
-            method,
-            body,
-            signal,
-            timeoutMs,
-        })
-        return withResponse(response)
+        return call(path, query, { method, body, signal, timeoutMs })
     }
 
     const client = { api, custom }
     for (const [name, endpoint] of Object.entries(ENDPOINTS)) {
-        client[name] = createMethod(name, endpoint, custom)
+        client[name] = createMethod(name, endpoint, call)
     }
     return client
 }

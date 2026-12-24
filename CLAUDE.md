@@ -39,13 +39,16 @@ Prettier, then `npm run format` before committing.
 
 ## Endpoints
 
-Every endpoint in the spec under `/api/1.0` has a named method. An offline test
-compares them with `spec/pi_api.json`, so a newer spec shows what is missing. To
-add one:
+Every endpoint in the spec has a named method, except the files under `/static`
+and the `POST` forms of `add/*`. An offline test compares them with
+`spec/pi_api.json`, so a newer spec shows what is missing. To add one:
 
 1. Add an entry to `ENDPOINTS` in `index.js`. Option names are the API's own
    parameter names. Don't add defaults; the existing ones only keep the result
-   counts of v2, or make `newest` work. Add a new flag to `FLAGS`.
+   counts of v2, make `newest` work, or send what the spec requires. Add a new
+   flag to `FLAGS`. Set `siteRoot` only for an endpoint outside `/api/1.0`, which
+   the spec gives `servers` of its own. Its requests are sent without the key and
+   signature.
 2. Add the method to `PodcastIndexApi` in `index.d.ts`.
 3. Add a case to `CASES` in `test/unit.js` and a line to `Endpoints` in
    `type-tests/esm.mts`.
@@ -59,7 +62,7 @@ add one:
 - `spec/pi_api.json` is an unmodified snapshot of the
   [official API spec](https://podcastindex-org.github.io/docs-api/pi_api.json).
 - `scripts/generate-types.js` turns it into `api-types.d.ts`. It leaves out
-  `/static/*`, `/search` and `/lookup`.
+  `/static/*`.
 - `index.d.ts` is written by hand. It maps each method to an endpoint in
   `api-types.d.ts`, which gives its options and its response, and makes the
   top-level response fields required.

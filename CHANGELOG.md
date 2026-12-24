@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.1.0]
+
+### Added
+
+- `itunesSearch({ term })` and `itunesLookup({ id })`, for the two endpoints that
+  imitate Apple's iTunes API. They return podcasts from the Podcast Index in
+  Apple's format, which helps when you move from that API. The API needs no key for
+  them, so the library sends only your User-Agent.
+- The type `ItunesPodcast`, for one result of these two methods.
+
 ## [3.0.0]
 
 **This version contains breaking changes**, and every caller has to be updated. See
@@ -119,6 +129,7 @@ generic `custom` access, and more). See the
 [git history](https://github.com/comster/podcast-index-api/commits/master) for
 details.
 
+[3.1.0]: https://github.com/comster/podcast-index-api/releases/tag/v3.1.0
 [3.0.0]: https://github.com/comster/podcast-index-api/releases/tag/v3.0.0
 [2.0.0]: https://github.com/comster/podcast-index-api/releases/tag/v2.0.0
 [1.1.10]: https://github.com/comster/podcast-index-api/releases/tag/v1.1.10

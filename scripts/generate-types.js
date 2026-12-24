@@ -56,11 +56,10 @@ const walk = (value, visit) => {
     for (const child of Object.values(value)) walk(child, visit)
 }
 
-// Keep only what this client can call: no static files, and none of the
-// endpoints that imitate the iTunes API
+// Keep only what this client can call, so no static files
 const dropPaths = (spec) => {
     for (const name of Object.keys(spec.paths)) {
-        if (/^\/(static\/.*|search|lookup)$/.test(name)) delete spec.paths[name]
+        if (name.startsWith('/static/')) delete spec.paths[name]
     }
 }
 
