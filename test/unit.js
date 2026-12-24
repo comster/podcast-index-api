@@ -18,6 +18,7 @@ const SECRET = 'test-secret'
 const USER_AGENT = 'podcast-index-api/unit-test'
 const OPTIONS = { key: KEY, secret: SECRET, userAgent: USER_AGENT }
 const BASE = 'https://api.podcastindex.org/api/1.0/'
+const SITE_ROOT = 'https://api.podcastindex.org/'
 const realFetch = globalThis.fetch
 
 // Stub global fetch with a single response. `body` may be an object (sent as
@@ -31,7 +32,7 @@ function stubFetch(status, body) {
 }
 
 // Every operation in the API spec, such as { method: 'GET', path: 'search/byterm' },
-// with its query parameters
+// with its query parameters and the URL that its path is relative to
 function specOperations() {
     const resolve = (object) =>
         object.$ref
@@ -41,11 +42,14 @@ function specOperations() {
                   .reduce((value, key) => value[key], spec)
             : object
     return Object.entries(spec.paths).flatMap(([path, operations]) =>
-        Object.entries(operations).map(([method, { parameters = [] }]) => ({
-            method: method.toUpperCase(),
-            path: path.slice(1),
-            parameters: parameters.map(resolve),
-        })),
+        Object.entries(operations).map(
+            ([method, { parameters = [], servers = spec.servers }]) => ({
+                method: method.toUpperCase(),
+                path: path.slice(1),
+                base: `${servers[0].url}/`,
+                parameters: parameters.map(resolve),
+            }),
+        ),
     )
 }
 
@@ -326,6 +330,8 @@ describe('named methods', () => {
             'search/byperson?q=a&fulltext=',
         ],
         ['searchMusicByTerm', { q: 'a' }, 'search/music/byterm?q=a'],
+        ['itunesSearch', { term: 'a b' }, 'search?term=a%20b'],
+        ['itunesLookup', { id: 1 }, 'lookup?id=1&entity=podcast'],
         [
             'podcastsByFeedUrl',
             { url: URL },
@@ -424,6 +430,11 @@ describe('named methods', () => {
         ['hubPubNotifyByUrl', { url: URL }, `hub/pubnotify?url=${ENCODED_URL}`],
     ]
     const NAMES = CASES.map(([name]) => name)
+    const OPERATIONS = specOperations()
+    // The URL that the path of a case is relative to, according to the spec
+    const baseOf = (path) =>
+        OPERATIONS.find((operation) => operation.path === path.split('?')[0])
+            .base
 
     for (const [name, options, path, body] of CASES) {
         it(`${name}() sends ${body ? 'POST' : 'GET'} ${path}`, async () => {
@@ -432,13 +443,53 @@ describe('named methods', () => {
             await lib(OPTIONS)[name](options)
             assert.equal(fetchMock.mock.callCount(), 1)
             const [url, init] = fetchMock.mock.calls[0].arguments
-            assert.equal(url, BASE + path)
+            assert.equal(url, baseOf(path) + path)
             assert.equal(init.method, body ? 'POST' : 'GET')
             assert.equal(init.body, body && JSON.stringify(body))
             // The caller's object must stay as it was
             assert.deepEqual(options, before)
         })
     }
+
+    it('are signed, except the two outside /api/1.0', async () => {
+        const fetchMock = stubFetch(200, { status: 'true' })
+        const api = lib(OPTIONS)
+        const sent = async (call) => {
+            fetchMock.mock.resetCalls()
+            await call()
+            const [url, { headers }] = fetchMock.mock.calls[0].arguments
+            return { url, headers }
+        }
+        const assertSigned = ({ url, headers }) => {
+            assert.ok(url.startsWith(BASE), url)
+            assert.equal(headers['User-Agent'], USER_AGENT)
+            assert.equal(headers['X-Auth-Key'], KEY)
+            const signature = crypto
+                .createHash('sha1')
+                .update(KEY + SECRET + headers['X-Auth-Date'])
+                .digest('hex')
+            assert.equal(headers.Authorization, signature)
+        }
+
+        const unsigned = []
+        for (const [name, options] of CASES) {
+            const request = await sent(() => api[name](options))
+            if (request.url.startsWith(BASE)) {
+                assertSigned(request)
+                continue
+            }
+            unsigned.push(name)
+            assert.ok(request.url.startsWith(SITE_ROOT), request.url)
+            assert.deepEqual(request.headers, { 'User-Agent': USER_AGENT })
+        }
+        assert.deepEqual(unsigned, ['itunesSearch', 'itunesLookup'])
+
+        assertSigned(await sent(() => api.api('search')))
+        // Not a setting for callers
+        const settings = { siteRoot: true }
+        assertSigned(await sent(() => api.custom('search', {}, settings)))
+        assertSigned(await sent(() => api.statsCurrent({}, settings)))
+    })
 
     it('are all covered by the cases above', () => {
         const { api, custom, ...named } = lib(OPTIONS)
@@ -452,15 +503,13 @@ describe('named methods', () => {
             ),
         )
         const WITHOUT_METHOD = {
-            'GET search': 'imitates the iTunes API, outside /api/1.0',
-            'GET lookup': 'imitates the iTunes API, outside /api/1.0',
             'POST add/byfeedurl': 'does the same as the GET form',
             'POST add/byitunesid': 'does the same as the GET form',
         }
-        const operations = specOperations()
-            // Plain files on other hosts
-            .filter(({ path }) => !path.startsWith('static/'))
-            .map(({ method, path }) => `${method} ${path}`)
+        // Without the plain files on other hosts
+        const operations = OPERATIONS.filter(
+            ({ path }) => !path.startsWith('static/'),
+        ).map(({ method, path }) => `${method} ${path}`)
         assert.deepEqual(
             operations.filter((operation) => !covered.has(operation)).sort(),
             Object.keys(WITHOUT_METHOD).sort(),
@@ -567,6 +616,8 @@ describe('named methods', () => {
             ],
             ['addByFeedUrl', [URL, 'private'], '{ url, chash, itunesid }'],
             ['podcastsBatchByGUID', [[GUID]], '{ guids }'],
+            ['itunesSearch', ['private'], '{ term }'],
+            ['itunesLookup', [1636765656], '{ id }'],
             ['categoriesList', ['private', 0, []], '{}'],
         ]) {
             await assert.rejects(api[name](...args), {
@@ -619,12 +670,11 @@ describe('named methods', () => {
 
     it('name only existing options in that error', async () => {
         const api = lib(OPTIONS)
-        const operations = specOperations()
         for (const [name, , url, body] of CASES) {
             const path = url.split('?')[0]
-            const known = operations
-                .filter((operation) => operation.path === path)
-                .flatMap(({ parameters }) => parameters.map((p) => p.name))
+            const known = OPERATIONS.filter(
+                (operation) => operation.path === path,
+            ).flatMap(({ parameters }) => parameters.map((p) => p.name))
             if (body) known.push('guids', 'episodes')
             await assert.rejects(api[name]('v2'), ({ message }) => {
                 const shown = message.match(/\{(.*)\}/)[1].match(/\w+/g) ?? []
@@ -635,6 +685,82 @@ describe('named methods', () => {
             })
         }
     })
+})
+
+// Their requests are built differently, but responses, errors and settings must work
+// as for every other named method
+describe('methods outside /api/1.0', () => {
+    // Answers nothing, and rejects when its signal aborts
+    const stalledFetch = (url, { signal }) =>
+        new Promise((resolve, reject) => {
+            signal.addEventListener('abort', () => reject(signal.reason))
+        })
+
+    for (const [name, options] of [
+        ['itunesSearch', { term: 'batman' }],
+        ['itunesLookup', { id: 1636765656 }],
+    ]) {
+        it(`${name}() resolves with an empty list when nothing matches`, async () => {
+            const body = { resultCount: 0, results: [] }
+            stubFetch(200, body)
+            assert.deepEqual(await lib(OPTIONS)[name](options), body)
+        })
+
+        it(`${name}() needs its option`, async () => {
+            const fetchMock = stubFetch(200, { resultCount: 0, results: [] })
+            const api = lib(OPTIONS)
+            const [option] = Object.keys(options)
+            for (const args of [
+                [],
+                [{}],
+                [{ q: 'batman' }],
+                [{ [option]: undefined }],
+                [{ [option]: null }],
+            ]) {
+                await assert.rejects(api[name](...args), {
+                    name: 'TypeError',
+                    message: `${name} needs the option ${option}`,
+                })
+            }
+            assert.equal(fetchMock.mock.callCount(), 0)
+            // Such as an empty search box. The API finds nothing for it.
+            await api[name]({ [option]: '' })
+            assert.equal(fetchMock.mock.callCount(), 1)
+        })
+
+        it(`${name}() rejects a plain-text 403`, async () => {
+            stubFetch(403, 'User-Agent not allowed.\nMore text')
+            await assert.rejects(lib(OPTIONS)[name](options), (e) => {
+                assert.ok(e instanceof PodcastIndexError)
+                assert.equal(e.code, 403)
+                assert.equal(e.message, 'User-Agent not allowed.')
+                assert.equal(e.body, undefined)
+                return true
+            })
+        })
+
+        it(`${name}() rejects with the reason of the signal`, async () => {
+            const api = lib({ ...OPTIONS, fetch: stalledFetch })
+            const controller = new AbortController()
+            const { signal } = controller
+            const reason = new Error('no longer needed')
+            setTimeout(() => controller.abort(reason), 10)
+            await assert.rejects(api[name](options, { signal }), (e) => {
+                assert.equal(e, reason)
+                return true
+            })
+        })
+
+        it(`${name}() times out after its own timeoutMs`, async () => {
+            const api = lib({ ...OPTIONS, fetch: stalledFetch })
+            await assert.rejects(api[name](options, { timeoutMs: 10 }), (e) => {
+                assert.ok(e instanceof PodcastIndexError)
+                assert.equal(e.message, 'Request timed out after 10 ms.')
+                assert.equal(e.cause.name, 'TimeoutError')
+                return true
+            })
+        })
+    }
 })
 
 describe('responses and errors', () => {

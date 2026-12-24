@@ -10,7 +10,7 @@
 
 [Source](https://github.com/comster/podcast-index-api) | [npm](https://npmjs.com/podcast-index-api) | [API docs](https://podcastindex-org.github.io/docs-api/)
 
-A thin, promise-based wrapper around the Podcast Index API, with a method for each of its 37 endpoints under `/api/1.0`. A few others [have no method](#endpoints-without-a-method). It has **no runtime dependencies** — it uses the built-in `fetch` and `crypto` from Node.js.
+A thin, promise-based wrapper around the Podcast Index API, with a method for each of its 37 endpoints under `/api/1.0` and for the two that [imitate Apple's iTunes API](#replacements-for-apples-itunes-api). A few others [have no method](#endpoints-without-a-method). It has **no runtime dependencies** — it uses the built-in `fetch` and `crypto` from Node.js.
 
 ## Requirements
 
@@ -248,15 +248,15 @@ const { feeds } = await api.searchByTerm({ q: 'batman' })
 const titles = feeds.map((feed: Podcast) => feed.title)
 ```
 
-These names are exported for the common shapes: `Podcast`, `Episode`, `Value`, `ValueDestination`, `Category`, `Person`, `Transcript`, `Soundbite` and `SocialInteract`.
+These names are exported for the common shapes: `Podcast`, `Episode`, `Value`, `ValueDestination`, `Category`, `Person`, `Transcript`, `Soundbite`, `SocialInteract` and `ItunesPodcast`.
 
 The response types are generated from the [official API spec](https://podcastindex-org.github.io/docs-api/) and corrected where the live API differs. Things to know:
 
 - The top-level fields of a response are always there, except where the type marks them as optional, such as `nextStartAt` from `podcastsByTag`. The fields of a podcast or episode are optional, because the API doesn't send all of them for every feed or from every method.
 - The [lookups that can find nothing](#lookups-that-find-nothing) are typed as the object or `[]`, so you have to check before you use the result.
 - Fields that the API sends but the spec doesn't list are not in the types.
-- An option that isn't in the types is an error, which catches typos. For a parameter that is newer than the types, use `custom()`.
-- `custom()` resolves to `any`, because it can call any endpoint.
+- An option that isn't in the types is an error, which catches typos. For a parameter that is newer than the types, use `custom()`. It can't reach the endpoints of `itunesSearch` and `itunesLookup`, so for those two, pass the options `as any`.
+- `custom()` resolves to `any`, because it can call any endpoint under `/api/1.0`.
 - The library does not check responses against the types at runtime.
 
 ## Methods
@@ -270,6 +270,26 @@ A `?` marks an option that you can leave out, and `=` shows the value that this 
 - `searchEpisodesByPerson({ q, max?, fulltext? })`
 - `searchMusicByTerm({ q, val?, max?, aponly?, clean?, fulltext? })`
     - The API ignored `aponly` here when last checked.
+
+### Replacements for Apple's iTunes API
+
+These two help you move from [Apple's API](https://performance-partners.apple.com/search-api). They return podcasts from the Podcast Index in Apple's format, as `{ resultCount, results }`:
+
+```js
+const { results } = await api.itunesSearch({ term: 'batman' })
+console.log(results[0].collectionName, results[0].feedUrl)
+```
+
+- `itunesSearch({ term })`
+    - It finds only podcasts that have an iTunes ID. `searchByTerm` finds the others too.
+    - The API ignores Apple's other parameters, such as `limit`. When last checked, it returned up to 60 results, whatever the limit.
+- `itunesLookup({ id, entity = 'podcast' })`
+    - `id` is one iTunes ID, such as `1636765656` or `'id1636765656'`. For a list of IDs, the API finds nothing.
+    - You always get the podcast itself, because the API ignores `entity`. For its episodes, use `episodesByItunesId`.
+
+Unlike in Apple's API, `releaseDate` is the time of your request, not the date of the latest episode.
+
+Both resolve with `resultCount: 0` and an empty `results` when nothing matches. The API gives the same answer when `term` or `id` is missing, so the library rejects such a call with a `TypeError`. The API needs no key for them, so the library sends only your User-Agent. They are outside `/api/1.0`, so `custom()` can't reach them.
 
 ### Podcasts
 
@@ -335,7 +355,7 @@ These write to the public index. The `add` methods need an API key with write pe
 
 ### Endpoints without a method
 
-- `/search` and `/lookup`, which imitate the iTunes API, and the files under `/static`. They are outside `/api/1.0`, so `custom()` can't reach them either. They need no signature, so you can use `fetch`.
+- The files under `/static`. They are on other hosts, so `custom()` can't reach them either. They need no signature, so you can use `fetch`.
 - The `POST` forms of `add/byfeedurl` and `add/byitunesid`, which do the same as the `GET` forms that the methods use.
 
 ## Migrating to v3

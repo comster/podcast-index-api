@@ -30,6 +30,64 @@
  */
 
 export interface paths {
+    "/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search
+         * @description Replaces the Apple search API but returns data from the Podcast Index database.
+         *
+         *
+         *     Note: No API key needed for this endpoint.
+         *
+         *
+         *     Example:
+         *
+         *       - Apple: https://itunes.apple.com/search?media=podcast&entity=podcast&term=batman
+         *       - PodcastIndex: https://api.podcastindex.org/search?term=batman
+         */
+        get: operations["search"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Lookup
+         * @description Replaces the Apple podcast lookup API but returns data from the Podcast Index database.
+         *
+         *
+         *     Note: No API key needed for this endpoint.
+         *
+         *
+         *     Example:
+         *
+         *       - Apple: https://itunes.apple.com/lookup?media=podcast&entity=podcast&id=1636765656
+         *       - PodcastIndex: https://api.podcastindex.org/lookup?entity=podcast&id=1636765656
+         */
+        get: operations["lookup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/search/byterm": {
         parameters: {
             query?: never;
@@ -1097,15 +1155,193 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @example 1 */
+        resultCount: number;
         /** @example Tony Sindelar */
         author: string;
+        /** @example https://www.theincomparable.com/imgs/logos/logo-batmanuniversity-3x.jpg */
+        artworkUrl: string;
+        /** @example Batman University */
+        title_feed_censored: string;
+        /** @example 0 */
+        price: number;
+        /** @example 1441923632 */
+        collectionId: number;
         /** @example Batman University */
         title_feed: string;
+        /** @example https://podcasts.apple.com/us/podcast/*\/id1441923632?uo=4 */
+        view_url: string;
         /**
          * Format: URL
          * @example https://feeds.theincomparable.com/batmanuniversity
          */
         url_feed: string;
+        itunes_results: {
+            /**
+             * @description The channel-level author element.
+             *
+             *
+             *     Usually iTunes specific, but could be from another namespace if not present.
+             */
+            artistName?: components["schemas"]["author"];
+            /**
+             * @description A URL for the artwork associated with the returned media type.
+             *
+             *
+             *     Note: Apple returns the image sized to value in the field name but the PodcastIndex returns the original image
+             *     specified in the feed.
+             */
+            artworkUrl100?: components["schemas"]["artworkUrl"];
+            /**
+             * @description A URL for the artwork associated with the returned media type.
+             *
+             *
+             *     Note: Apple returns the image sized to value in the field name but the PodcastIndex returns the original image
+             *     specified in the feed.
+             */
+            artworkUrl30?: components["schemas"]["artworkUrl"];
+            /**
+             * @description A URL for the artwork associated with the returned media type.
+             *
+             *
+             *     Note: Apple returns the image sized to value in the field name but the PodcastIndex returns the original image
+             *     specified in the feed.
+             */
+            artworkUrl60?: components["schemas"]["artworkUrl"];
+            /**
+             * @description A URL for the artwork associated with the returned media type.
+             *
+             *
+             *     Note: Apple returns the image sized to value in the field name but the PodcastIndex returns the original image
+             *     specified in the feed.
+             */
+            artworkUrl600?: components["schemas"]["artworkUrl"];
+            /**
+             * @description The name of the feed.
+             *
+             *
+             *     Note: Apple censors the name but PodcastIndex does not.
+             */
+            collectionCensoredName?: components["schemas"]["title_feed_censored"];
+            /**
+             * @description Indicates if the feed is marked explicit.
+             * @example cleaned
+             * @enum {string}
+             */
+            collectionExplicitness?: "explicit" | "cleaned";
+            /** @description Price of content. Will always return 0. */
+            collectionHdPrice?: components["schemas"]["price"];
+            /** @description The iTunes Feed ID */
+            collectionId?: components["schemas"]["collectionId"];
+            /** @description Name of the feed */
+            collectionName?: components["schemas"]["title_feed"];
+            /** @description Price of content. Will always return 0. */
+            collectionPrice?: components["schemas"]["price"];
+            /** @description The URL for viewing the feed on the Apple website. */
+            collectionViewUrl?: components["schemas"]["view_url"];
+            /**
+             * @description Indicates if the feed is explicit or clean.
+             * @example Clean
+             * @enum {string}
+             */
+            contentAdvisoryRating?: "Clean" | "Explicit";
+            /**
+             * @description The country the feed is from.
+             *
+             *
+             *     Note: Right now, always returns "USA"
+             * @example USA
+             */
+            country?: string;
+            /**
+             * @description Currency `*Price` value is in.
+             *
+             *
+             *     Note: will always return "USD"
+             * @example USD
+             */
+            currency?: string;
+            /** @description Current feed URL */
+            feedUrl?: components["schemas"]["url_feed"];
+            /**
+             * @description List of ids representing the names in the `genres`.
+             *
+             *
+             *     Values are determined by the IDs used in the url of genres on https://podcasts.apple.com/us/genre/podcasts/id26
+             * @example [
+             *       1309,
+             *       26
+             *     ]
+             */
+            genreIds?: number[];
+            /**
+             * @description List of genre names.
+             * @example [
+             *       "TV & Film",
+             *       "Podcats"
+             *     ]
+             */
+            genres?: string[];
+            /**
+             * @description The kind of content returned by the search request.
+             *
+             *
+             *     Note: will always return "podcast"
+             * @example podcast
+             */
+            kind?: string;
+            /**
+             * @description The primary genre name.
+             * @example
+             */
+            primaryGenreName?: string;
+            /**
+             * @description Date and time of request
+             * @example 2022-10-03T02:17:03-0500
+             */
+            releaseDate?: string;
+            /**
+             * @description The name of the feed.
+             *
+             *
+             *     Note: Apple censors the name but PodcastIndex does not.
+             */
+            trackCensoredName?: components["schemas"]["title_feed_censored"];
+            /**
+             * @description Number of episodes in feed
+             * @example 12
+             */
+            trackCount?: number;
+            /**
+             * @description Indicates if the episode is marked explicit.
+             * @example cleaned
+             * @enum {string}
+             */
+            trackExplicitness?: "explicit" | "cleaned";
+            /** @description Price of content. Will always return 0. */
+            trackHdPrice?: components["schemas"]["price"];
+            /** @description Price of content. Will always return 0. */
+            trackHdRentalPrice?: components["schemas"]["price"];
+            /** @description The iTunes Feed ID */
+            trackId?: components["schemas"]["collectionId"];
+            /** @description Name of the feed */
+            trackName?: components["schemas"]["title_feed"];
+            /** @description Price of content. Will always return 0. */
+            trackPrice?: components["schemas"]["price"];
+            /** @description Price of content. Will always return 0. */
+            trackRentalPrice?: components["schemas"]["price"];
+            /** @description The URL for viewing the feed on the Apple website. */
+            trackViewUrl?: components["schemas"]["view_url"];
+            /**
+             * @description The name of the object returned by the search request.
+             *
+             *
+             *     Note: will always return "track"
+             * @example track
+             */
+            wrapperType?: string;
+        };
+        itunes_replacement_results: components["schemas"]["itunes_results"][];
         /**
          * @example true
          * @enum {string}
@@ -3551,6 +3787,20 @@ export interface components {
             };
         };
         /** @description Success */
+        itunes_replacement: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @description Number of items returned in request */
+                    resultCount?: components["schemas"]["resultCount"];
+                    /** @description List of feeds matching request */
+                    results?: components["schemas"]["itunes_replacement_results"];
+                };
+            };
+        };
+        /** @description Success */
         search_byterm: {
             headers: {
                 [name: string]: unknown;
@@ -4251,6 +4501,11 @@ export interface components {
     };
     parameters: {
         /**
+         * @description The term to search for
+         * @example batman
+         */
+        term_itunes: string;
+        /**
          * @description If present, makes the output “pretty” to help with debugging.
          *
          *
@@ -4259,6 +4514,11 @@ export interface components {
         pretty: boolean;
         /** @description The iTunes Feed ID to search for */
         id_feed_podcast_itunes: number;
+        /**
+         * @description The iTunes entity type to look in
+         * @example podcast
+         */
+        entity: "podcast";
         /**
          * @description Terms to search for
          * @example batman university
@@ -4594,6 +4854,62 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    search: {
+        parameters: {
+            query: {
+                /**
+                 * @description The term to search for
+                 * @example batman
+                 */
+                term: components["parameters"]["term_itunes"];
+                /**
+                 * @description If present, makes the output “pretty” to help with debugging.
+                 *
+                 *
+                 *     Parameter shall not have a value
+                 */
+                pretty?: components["parameters"]["pretty"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["itunes_replacement"];
+            400: components["responses"]["400"];
+            401: components["responses"]["401"];
+        };
+    };
+    lookup: {
+        parameters: {
+            query: {
+                /** @description The iTunes Feed ID to search for */
+                id: components["parameters"]["id_feed_podcast_itunes"];
+                /**
+                 * @description The iTunes entity type to look in
+                 * @example podcast
+                 */
+                entity: components["parameters"]["entity"];
+                /**
+                 * @description If present, makes the output “pretty” to help with debugging.
+                 *
+                 *
+                 *     Parameter shall not have a value
+                 */
+                pretty?: components["parameters"]["pretty"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["itunes_replacement"];
+            400: components["responses"]["400"];
+            401: components["responses"]["401"];
+        };
+    };
     "search/byterm": {
         parameters: {
             query: {

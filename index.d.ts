@@ -215,6 +215,21 @@ interface ParameterCorrections {
          */
         feedid?: number | string | null | undefined
     }
+    // The spec allows only a number, but shows an ID with a prefix in an example. It
+    // requires `entity`, which the client sends.
+    '/lookup': {
+        /**
+         * The iTunes ID of one podcast, such as `1636765656` or `'id1636765656'`. The
+         * API finds nothing for a list of IDs.
+         */
+        id: number | string
+        /**
+         * The client sends `podcast` by default, because the spec requires it. The API
+         * ignores the value and always returns the podcast. For its episodes, use
+         * `episodesByItunesId()`.
+         */
+        entity?: SpecQuery<'/lookup'>['entity'] | null | undefined
+    }
     // Required in the spec
     '/add/byfeedurl': {
         /**
@@ -356,8 +371,8 @@ declare function podcastIndexApi(
 
 declare namespace podcastIndexApi {
     /**
-     * Raw JSON body returned by `custom()`, which can call any endpoint. The
-     * named methods have a specific type instead.
+     * Raw JSON body returned by `custom()`, which can call any endpoint under
+     * `/api/1.0`. The named methods have a specific type instead.
      */
     type PodcastIndexResponse = any
 
@@ -397,6 +412,12 @@ declare namespace podcastIndexApi {
             ]
         >
     >
+    /**
+     * A podcast in the format of Apple's iTunes API, from `itunesSearch()` and
+     * `itunesLookup()`. Unlike in Apple's API, `releaseDate` is the time of the
+     * request, not the date of the latest episode.
+     */
+    type ItunesPodcast = Corrected<Schemas['itunes_results']>
     /** How to send payments to a podcast or episode ("Value for Value"). */
     type Value = Corrected<NonNullable<Schemas['value']>>
     /** One recipient of a payment. */
@@ -551,6 +572,25 @@ declare namespace podcastIndexApi {
             options: EndpointOptions<'/search/music/byterm'>,
             settings?: PodcastIndexRequestSettings,
         ): Promise<EndpointResponse<'/search/music/byterm'>>
+
+        // Replacements for Apple's iTunes API
+        /**
+         * Search like Apple's iTunes API does. Finds only podcasts that have an
+         * iTunes ID; `searchByTerm()` finds the others too. The API ignores Apple's
+         * other parameters, such as `limit`. The request is sent without your key.
+         */
+        itunesSearch(
+            options: EndpointOptions<'/search'>,
+            settings?: PodcastIndexRequestSettings,
+        ): Promise<EndpointResponse<'/search'>>
+        /**
+         * Look up one podcast like Apple's iTunes API does. Resolves with an empty
+         * list when there is none. The request is sent without your key.
+         */
+        itunesLookup(
+            options: EndpointOptions<'/lookup'>,
+            settings?: PodcastIndexRequestSettings,
+        ): Promise<EndpointResponse<'/lookup'>>
 
         // Podcasts
         podcastsByFeedUrl(
