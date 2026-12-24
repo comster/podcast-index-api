@@ -706,6 +706,28 @@ describe('methods outside /api/1.0', () => {
             assert.deepEqual(await lib(OPTIONS)[name](options), body)
         })
 
+        it(`${name}() needs its option`, async () => {
+            const fetchMock = stubFetch(200, { resultCount: 0, results: [] })
+            const api = lib(OPTIONS)
+            const [option] = Object.keys(options)
+            for (const args of [
+                [],
+                [{}],
+                [{ q: 'batman' }],
+                [{ [option]: undefined }],
+                [{ [option]: null }],
+            ]) {
+                await assert.rejects(api[name](...args), {
+                    name: 'TypeError',
+                    message: `${name} needs the option ${option}`,
+                })
+            }
+            assert.equal(fetchMock.mock.callCount(), 0)
+            // Such as an empty search box. The API finds nothing for it.
+            await api[name]({ [option]: '' })
+            assert.equal(fetchMock.mock.callCount(), 1)
+        })
+
         it(`${name}() rejects a plain-text 403`, async () => {
             stubFetch(403, 'User-Agent not allowed.\nMore text')
             await assert.rejects(lib(OPTIONS)[name](options), (e) => {

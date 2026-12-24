@@ -55,7 +55,9 @@ const FLAGS = [
 //   v2 had, its old arguments in their old order, under the API's names.
 // - `defaults`: query parameters to send unless the caller sets them, or a function
 //   that returns them for the caller's options. New methods have none, so the API's
-//   own defaults apply.
+//   own defaults apply, except to send what the spec requires.
+// - `required`: an option that the method can't do without. Only for an endpoint that
+//   answers as if nothing matched when it is missing; the others report an error.
 // - `body`: the option to send as the JSON body of a POST request
 // - `siteRoot`: whether the path is on the root of the site instead of under
 //   `/api/1.0`. Such an endpoint needs no key, so the request isn't signed.
@@ -78,11 +80,17 @@ const ENDPOINTS = {
     },
 
     // These two imitate Apple's iTunes API
-    itunesSearch: { path: 'search', args: 'term', siteRoot: true },
+    itunesSearch: {
+        path: 'search',
+        args: 'term',
+        required: 'term',
+        siteRoot: true,
+    },
     itunesLookup: {
         path: 'lookup',
         args: 'id',
-        // Required in the spec, although the API also answers without it
+        required: 'id',
+        // Required in the spec, although the API ignores it
         defaults: { entity: 'podcast' },
         siteRoot: true,
     },
@@ -204,7 +212,7 @@ const withQuery = (path, query) => {
         // It would repeat the parameter for an array, and the API uses only the last.
         if (!['string', 'number', 'bigint', 'boolean'].includes(typeof value)) {
             throw new TypeError(
-                `${name} must be a string, number or boolean. Pass a list as a string with commas, and a time as seconds since 1970.`,
+                `${name} must be a string, number or boolean. Pass a time as seconds since 1970, and a list, where the API takes one, as a string with commas.`,
             )
         }
         // The API's flags have no value, except `aponly`, which it ignores unless
@@ -308,6 +316,7 @@ const createMethod = (name, endpoint, call) => {
         path,
         args = '',
         defaults = {},
+        required,
         body: bodyOption,
         siteRoot,
     } = endpoint
@@ -328,6 +337,9 @@ const createMethod = (name, endpoint, call) => {
 
         checkSettings(settings)
         checkOptions(options)
+        if (required && !isSent(options[required])) {
+            throw new TypeError(`${name} needs the option ${required}`)
+        }
 
         const query = { ...options }
         for (const flag of FLAGS) {

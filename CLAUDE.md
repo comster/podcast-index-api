@@ -48,7 +48,8 @@ and the `POST` forms of `add/*`. An offline test compares them with
    counts of v2, make `newest` work, or send what the spec requires. Add a new
    flag to `FLAGS`. Set `siteRoot` only for an endpoint outside `/api/1.0`, which
    the spec gives `servers` of its own. Its requests are sent without the key and
-   signature.
+   signature. Set `required` only if the API answers as if nothing matched when that
+   option is missing.
 2. Add the method to `PodcastIndexApi` in `index.d.ts`.
 3. Add a case to `CASES` in `test/unit.js` and a line to `Endpoints` in
    `type-tests/esm.mts`.

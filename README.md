@@ -255,8 +255,8 @@ The response types are generated from the [official API spec](https://podcastind
 - The top-level fields of a response are always there, except where the type marks them as optional, such as `nextStartAt` from `podcastsByTag`. The fields of a podcast or episode are optional, because the API doesn't send all of them for every feed or from every method.
 - The [lookups that can find nothing](#lookups-that-find-nothing) are typed as the object or `[]`, so you have to check before you use the result.
 - Fields that the API sends but the spec doesn't list are not in the types.
-- An option that isn't in the types is an error, which catches typos. For a parameter that is newer than the types, use `custom()`.
-- `custom()` resolves to `any`, because it can call any endpoint.
+- An option that isn't in the types is an error, which catches typos. For a parameter that is newer than the types, use `custom()`. It can't reach the endpoints of `itunesSearch` and `itunesLookup`, so for those two, pass the options `as any`.
+- `custom()` resolves to `any`, because it can call any endpoint under `/api/1.0`.
 - The library does not check responses against the types at runtime.
 
 ## Methods
@@ -281,11 +281,15 @@ console.log(results[0].collectionName, results[0].feedUrl)
 ```
 
 - `itunesSearch({ term })`
+    - It finds only podcasts that have an iTunes ID. `searchByTerm` finds the others too.
     - The API ignores Apple's other parameters, such as `limit`. When last checked, it returned up to 60 results, whatever the limit.
 - `itunesLookup({ id, entity = 'podcast' })`
     - `id` is one iTunes ID, such as `1636765656` or `'id1636765656'`. For a list of IDs, the API finds nothing.
+    - You always get the podcast itself, because the API ignores `entity`. For its episodes, use `episodesByItunesId`.
 
-Both resolve with `resultCount: 0` and an empty `results` when nothing matches. The API needs no key for them, so the library sends only your User-Agent. They are outside `/api/1.0`, so `custom()` can't reach them.
+Unlike in Apple's API, `releaseDate` is the time of your request, not the date of the latest episode.
+
+Both resolve with `resultCount: 0` and an empty `results` when nothing matches. The API gives the same answer when `term` or `id` is missing, so the library rejects such a call with a `TypeError`. The API needs no key for them, so the library sends only your User-Agent. They are outside `/api/1.0`, so `custom()` can't reach them.
 
 ### Podcasts
 

@@ -223,7 +223,11 @@ interface ParameterCorrections {
          * API finds nothing for a list of IDs.
          */
         id: number | string
-        /** The kind of item to look for. The client sends `podcast` by default. */
+        /**
+         * The client sends `podcast` by default, because the spec requires it. The API
+         * ignores the value and always returns the podcast. For its episodes, use
+         * `episodesByItunesId()`.
+         */
         entity?: SpecQuery<'/lookup'>['entity'] | null | undefined
     }
     // Required in the spec
@@ -367,8 +371,8 @@ declare function podcastIndexApi(
 
 declare namespace podcastIndexApi {
     /**
-     * Raw JSON body returned by `custom()`, which can call any endpoint. The
-     * named methods have a specific type instead.
+     * Raw JSON body returned by `custom()`, which can call any endpoint under
+     * `/api/1.0`. The named methods have a specific type instead.
      */
     type PodcastIndexResponse = any
 
@@ -410,7 +414,8 @@ declare namespace podcastIndexApi {
     >
     /**
      * A podcast in the format of Apple's iTunes API, from `itunesSearch()` and
-     * `itunesLookup()`.
+     * `itunesLookup()`. Unlike in Apple's API, `releaseDate` is the time of the
+     * request, not the date of the latest episode.
      */
     type ItunesPodcast = Corrected<Schemas['itunes_results']>
     /** How to send payments to a podcast or episode ("Value for Value"). */
@@ -570,8 +575,9 @@ declare namespace podcastIndexApi {
 
         // Replacements for Apple's iTunes API
         /**
-         * Search like Apple's iTunes API does. The API ignores Apple's other
-         * parameters, such as `limit`. The request is sent without your key.
+         * Search like Apple's iTunes API does. Finds only podcasts that have an
+         * iTunes ID; `searchByTerm()` finds the others too. The API ignores Apple's
+         * other parameters, such as `limit`. The request is sent without your key.
          */
         itunesSearch(
             options: EndpointOptions<'/search'>,
