@@ -478,12 +478,29 @@ v3.0.0 changes how you call the library, so every caller has to be updated. Brea
 
 ## Migrating to v2
 
-If you are still on 1.x, also read the [changes in 2.0.0](./CHANGELOG.md#200).
+If you are still on 1.x, also read the [changes in 2.0.0](./CHANGELOG.md#200) and these notes.
 
-**From 1.1.8 or older, you also get fewer results by default.** Those versions sent no `max` for these methods, and the API then returned 40 items when last checked. To keep that, pass `max: 40`:
+**Failed requests are no longer retried.** 1.x repeated a request up to two times after a network failure or a status such as 429, 500 or 503. Since v2, the library sends each request once. If you need retries, repeat the call yourself.
 
-- `episodesByFeedId`, `episodesByFeedUrl` and `episodesByItunesId` now return 10 episodes.
-- `recentNewFeeds` now returns 20 podcasts.
+**`hubPubNotify(feedId, update)` from 1.1.9 is gone.** Use `hubPubNotifyById(feedId)` in v2 and `hubPubNotifyById({ id })` in v3. There is no `update` anymore.
+
+**From 1.1.8 or older, you also get fewer results by default.** Those versions sent no `max` for these methods, and the API then returned 40 items when last checked. To keep that, pass a `max` of 40:
+
+| Method               | Default now | 40 items in v2                     | 40 items in v3                        |
+| -------------------- | ----------- | ---------------------------------- | ------------------------------------- |
+| `episodesByFeedId`   | 10 episodes | `episodesByFeedId(id, null, 40)`   | `episodesByFeedId({ id, max: 40 })`   |
+| `episodesByFeedUrl`  | 10 episodes | `episodesByFeedUrl(url, null, 40)` | `episodesByFeedUrl({ url, max: 40 })` |
+| `episodesByItunesId` | 10 episodes | `episodesByItunesId(id, null, 40)` | `episodesByItunesId({ id, max: 40 })` |
+| `recentNewFeeds`     | 20 podcasts | `recentNewFeeds(40)`               | `recentNewFeeds({ max: 40 })`         |
+
+**From 1.1.8 or older, the third argument of `recentEpisodes` has a new meaning.** It was `excludeBlank` and is now `before`, an episode ID. If you pass `true` as `before`, nothing is excluded and you get no error. The API docs don't list `excludeBlank`, but it still worked when last checked:
+
+```js
+// 1.1.8
+await api.recentEpisodes(10, null, true)
+// v2 and v3
+await api.custom('recent/episodes', { max: 10, excludeBlank: true })
+```
 
 ## License
 
