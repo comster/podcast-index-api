@@ -19,6 +19,9 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The `TypeError` for an array or object as an option no longer suggests that every
   option takes a list.
+- The README now says that four methods return fewer results by default than in 1.1.8
+  and older, and how to keep the old number. See
+  [Migrating to v2](https://github.com/comster/podcast-index-api#migrating-to-v2).
 
 ## [3.0.0]
 

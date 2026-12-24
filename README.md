@@ -480,6 +480,11 @@ v3.0.0 changes how you call the library, so every caller has to be updated. Brea
 
 If you are still on 1.x, also read the [changes in 2.0.0](./CHANGELOG.md#200).
 
+**From 1.1.8 or older, you also get fewer results by default.** Those versions sent no `max` for these methods, and the API then returned 40 items when last checked. To keep that, pass `max: 40`:
+
+- `episodesByFeedId`, `episodesByFeedUrl` and `episodesByItunesId` now return 10 episodes.
+- `recentNewFeeds` now returns 20 podcasts.
+
 ## License
 
 [MIT](./license)
