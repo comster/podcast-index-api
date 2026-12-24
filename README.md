@@ -340,7 +340,7 @@ These write to the public index. The `add` methods need an API key with write pe
 
 ## Migrating to v3
 
-v3.0.0 is not released yet. Breaking changes so far:
+v3.0.0 changes how you call the library, so every caller has to be updated. Breaking changes:
 
 - **The factory takes one options object.** Positional arguments throw a `TypeError`.
 
@@ -350,6 +350,8 @@ v3.0.0 is not released yet. Breaking changes so far:
     // v3
     const api = podcastIndexApi({ key, secret, userAgent })
     ```
+
+    It also throws a `TypeError` for a key or User-Agent that is not a valid HTTP header value, such as one with an emoji or with a line break in the middle. In v2, each request rejected instead. A line break or space at the start or end is not reported, but in the key or secret it makes the signature wrong, so trim values that you read from a file.
 
 - **Every named method takes one options object**, with the API's own parameter names. The method names are the same. A call with positional arguments rejects with a `TypeError` that shows the new form.
 
@@ -383,20 +385,80 @@ v3.0.0 is not released yet. Breaking changes so far:
 
 - **`fulltext` now works.** v2 sent it as `fullText`, which the API ignores, so you always got shortened descriptions. If you already set it, you now get the longer text.
 - **`custom()` leaves out parameters that are `false` and sends `true` as a flag without a value.** v2 sent `clean=false`, which the API treats as `clean`. To send the text itself, pass `'false'` or `'true'`. Arrays and objects now reject with a `TypeError`; v2 repeated the parameter for an array and sent an object as an empty value.
+
+    ```js
+    // v2
+    await api.custom('search/byterm', clean ? { q, clean: '' } : { q })
+    await api.custom('podcasts/trending', { cat: ['News', 'Comedy'] })
+    // v3: Boolean(), because `0` and `''` are sent and turn the filter on
+    await api.custom('search/byterm', { q, clean: Boolean(clean) })
+    await api.custom('podcasts/trending', { cat: 'News,Comedy' })
+    ```
+
 - **Every failed request rejects with a `PodcastIndexError`.** In v2, a 401, 429 or 503 with a JSON body resolved like a success, and a network failure rejected with a plain `TypeError`. See [Error handling](#error-handling).
-- **Requests time out after 30 seconds.** Set `timeoutMs` to change this. See [Timeouts](#timeouts).
-- **`api(path)` resolves for every HTTP response**, with `body` as text when it is not JSON. In v2 it rejected in that case.
+
+    ```js
+    // v2
+    try {
+        const { feeds, description } = await api.searchByTerm('batman')
+        if (!feeds) console.error(description) // a 401, 429 or 503
+    } catch (err) {
+        if (err instanceof PodcastIndexError) console.error(err.code)
+        else console.error('Network failure')
+    }
+    // v3
+    try {
+        const { feeds } = await api.searchByTerm({ q: 'batman' })
+    } catch (err) {
+        if (!(err instanceof PodcastIndexError)) throw err // invalid arguments
+        // A 401, 429 or 503 ends up here too
+        console.error(err.code ?? 'Network failure or timeout')
+    }
+    ```
+
+    For a plain-text error, `message` is now only the first line of the response. In v2 it was the whole text, which can contain your key.
+
+- **Requests time out after 30 seconds.** v2 set no limit of its own. Set `timeoutMs` to change this. See [Timeouts](#timeouts).
+
+    ```js
+    // v2
+    const api = podcastIndexApi(key, secret, userAgent)
+    // v3, without a limit
+    const api = podcastIndexApi({ key, secret, userAgent, timeoutMs: 0 })
+    ```
+
+- **`api(path)` resolves for every HTTP response**, with `body` as text when it is not JSON. In v2 it rejected in that case. It still rejects for a network failure or a timeout.
+
+    ```js
+    // v2
+    try {
+        const { statusCode, body } = await api.api('stats/current')
+    } catch (err) {
+        console.error(err.code, err.message) // not JSON, or a network failure
+    }
+    // v3
+    try {
+        const { statusCode, body } = await api.api('stats/current')
+        if (typeof body === 'string') console.error(statusCode, body) // not JSON
+    } catch (err) {
+        console.error(err.message) // a network failure or timeout
+    }
+    ```
+
 - **TypeScript: named methods resolve to typed responses.** In v2 they resolved to `any`, so the compiler may now report code that it accepted before. See [TypeScript](#typescript).
+
+    ```ts
+    // v2
+    const { feed } = await api.podcastsByFeedId(75075)
+    console.log(feed.title)
+    // v3: `feed` is `[]` when there is no such podcast
+    const { feed } = await api.podcastsByFeedId({ id: 75075 })
+    if (!Array.isArray(feed)) console.log(feed.title)
+    ```
 
 ## Migrating to v2
 
-v2.0.0 modernized the library. Breaking changes:
-
-- **Node.js >= 22 is required.** The library now uses the built-in `fetch`; the `got` dependency was removed, so there are zero runtime dependencies.
-- **A User-Agent is now required.** It used to be optional with a built-in default, but the API now blocks that default, so pass your own. In v2 it is the third argument; from v3 on it is the `userAgent` option.
-- **Errors are now `PodcastIndexError` instances** (still carrying `.code` and `.message`, now also `.body`). Existing code that catches errors and reads `err.code` / `err.message` keeps working.
-
-See the [CHANGELOG](./CHANGELOG.md) for full details.
+If you are still on 1.x, also read the [changes in 2.0.0](./CHANGELOG.md#200).
 
 ## License
 

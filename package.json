@@ -1,6 +1,6 @@
 {
     "name": "podcast-index-api",
-    "version": "2.0.0",
+    "version": "3.0.0",
     "description": "Lightweight, zero-dependency Node.js client for the Podcast Index API.",
     "main": "index.js",
     "types": "index.d.ts",
@@ -36,8 +36,7 @@
         "types:check": "node scripts/generate-types.js --check && tsc -p type-tests && tsc -p type-tests --exactOptionalPropertyTypes",
         "format": "prettier --write .",
         "format:check": "prettier --check .",
-        "prepublishOnly": "npm run format:check && npm test",
-        "tag": "npm version patch && git push && git push --tags"
+        "prepublishOnly": "npm run format:check && npm test"
     },
     "repository": {
         "type": "git",
