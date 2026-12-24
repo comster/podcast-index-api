@@ -12,7 +12,57 @@ env:
     TAG: ${{ github.ref_name }}
 
 jobs:
+    # Runs the dev dependencies, so it only gets read access
+    test:
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+        outputs:
+            notes: ${{ steps.notes.outputs.notes }}
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  # All branches, to check that the commit is on master
+                  fetch-depth: 0
+                  persist-credentials: false
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 24
+                  package-manager-cache: false
+            - name: Check that the commit is on master
+              run: |
+                  if ! git merge-base --is-ancestor HEAD origin/master; then
+                      echo "::error::$TAG is not on master. Merge the commit first, then tag it there."
+                      exit 1
+                  fi
+            # `npm publish` makes the version `latest`, and npm refuses that for a
+            # version below the highest one
+            - name: Check that no higher version is on npm
+              run: |
+                  version="${TAG#v}"
+                  published="$(npm view podcast-index-api versions --json)"
+                  stable="$(jq -r '.[] | select(contains("-") | not)' <<< "$published")"
+                  highest="$(printf '%s\n' "$stable" "$version" | sort -V | tail -n 1)"
+                  if [ "$highest" != "$version" ] && ! grep -qxF "$version" <<< "$stable"; then
+                      echo "::error::$version is lower than $highest, which is on npm. This workflow can't publish it."
+                      exit 1
+                  fi
+            - run: npm ci --ignore-scripts
+            - name: Check the tag and get the release notes
+              id: notes
+              run: |
+                  node scripts/release-notes.js "$TAG" > "$RUNNER_TEMP/notes.md"
+                  delimiter="$(node -p 'crypto.randomUUID()')"
+                  {
+                      echo "notes<<$delimiter"
+                      cat "$RUNNER_TEMP/notes.md"
+                      echo "$delimiter"
+                  } >> "$GITHUB_OUTPUT"
+            - name: Run the gate
+              run: npm run prepublishOnly
+
     publish:
+        needs: test
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -27,45 +77,45 @@ jobs:
                   # Trusted publishing needs npm 11.5.1, which Node 22 doesn't include
                   node-version: 24
                   package-manager-cache: false
-            - name: Check the tag and the changelog
-              run: node scripts/release-notes.js "$TAG"
-            - run: npm ci --ignore-scripts
-            # `npm publish` runs the whole gate first, through `prepublishOnly`
+            # Don't install or run dev dependencies here: they could use the
+            # `id-token` permission to publish. The `test` job has run the gate.
             - name: Publish to npm
               run: |
                   package="podcast-index-api@${TAG#v}"
                   commit="$(git rev-parse HEAD)"
-                  # Fails with E404 when the version is not on npm yet
-                  published="$(npm view "$package" gitHead || true)"
-                  if [ -z "$published" ]; then
-                      npm publish
-                  elif [ "$published" = "$commit" ]; then
+                  errors="$RUNNER_TEMP/npm-view.txt"
+                  if published="$(npm view "$package" gitHead 2> "$errors")"; then
+                      if [ "$published" != "$commit" ]; then
+                          echo "::error::$package is already on npm, from commit ${published:-(unknown)}, but $TAG is $commit."
+                          exit 1
+                      fi
                       echo "$package is already on npm."
+                  elif grep -q 'code E404' "$errors"; then
+                      npm publish --ignore-scripts
                   else
-                      echo "::error::$package was published from commit $published, but $TAG is $commit."
+                      cat "$errors"
+                      echo "::error::Can't tell whether $package is already on npm. Run this job again."
                       exit 1
                   fi
 
     github-release:
-        needs: publish
+        needs: [test, publish]
         runs-on: ubuntu-latest
         permissions:
             contents: write
         steps:
-            - uses: actions/checkout@v7
-              with:
-                  persist-credentials: false
-            - uses: actions/setup-node@v7
-              with:
-                  node-version: 24
-                  package-manager-cache: false
             - name: Create the GitHub release
               env:
                   GH_TOKEN: ${{ github.token }}
+                  GH_REPO: ${{ github.repository }}
+                  NOTES: ${{ needs.test.outputs.notes }}
               run: |
-                  if gh release view "$TAG"; then
+                  if draft="$(gh release view "$TAG" --json isDraft --jq .isDraft)"; then
+                      if [ "$draft" = true ]; then
+                          echo "::error::$TAG has a draft release. Publish it, or delete it and run this job again."
+                          exit 1
+                      fi
                       echo "The release $TAG already exists."
                       exit 0
                   fi
-                  node scripts/release-notes.js "$TAG" > "$RUNNER_TEMP/notes.md"
-                  gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+                  gh release create "$TAG" --verify-tag --title "$TAG" --notes "$NOTES"

@@ -128,18 +128,25 @@ Merging never publishes.
 4. **Check the run** of the release workflow, and then the version on npm and the
    release on GitHub.
 
-The workflow has two jobs:
+The workflow has three jobs:
 
-- `publish` checks that the tag matches `package.json` and that `CHANGELOG.md` has a
-  section for the version. Then it runs `npm publish`, which runs the offline gate
-  first through `prepublishOnly`. It rejects prereleases such as `3.1.0-rc.1`,
-  because npm would make them `latest`.
-- `github-release` creates the GitHub release from the changelog section.
+- `test` checks that the tagged commit is on `master`, that the tag matches
+  `package.json` and that `CHANGELOG.md` has a section for the version. Then it runs
+  the offline gate. It is the only job that runs dev dependencies, and it has no
+  permission to publish.
+- `publish` runs `npm publish --ignore-scripts`. Don't install or run dev
+  dependencies in this job: they could use its permission to publish.
+- `github-release` creates the GitHub release from the changelog section. It fails if
+  there is a draft release for the tag, so publish or delete the draft first.
+
+`npm publish` runs without `--tag`, so every version becomes `latest`. npm refuses
+that for a prerelease such as `3.1.0-rc.1`, and for a version below the highest one on
+npm, such as `3.0.1` after `3.1.0`. The `test` job rejects both.
 
 If a job fails for a temporary reason, re-run the failed jobs. A version that is
 already on npm is skipped if it was published from the same commit, and so is a
-GitHub release that exists. A version on npm can't be replaced, so to correct one,
-release the next version instead of moving the tag.
+GitHub release that is already public. A version on npm can't be replaced, so to
+correct one, release the next version instead of moving the tag.
 
 ### Trusted publisher on npm
 

@@ -52,9 +52,9 @@ After the code.
 `
 
 describe('release notes', () => {
-    it('returns the section of the version, with wrapped lines joined', () => {
+    it('returns the section of the version, with wrapped lines joined', async () => {
         assert.equal(
-            releaseNotes('v1.1.0', '1.1.0', CHANGELOG),
+            await releaseNotes('v1.1.0', '1.1.0', CHANGELOG),
             `First line and second line.
 
 ### Added
@@ -75,14 +75,105 @@ After the code.`,
         )
     })
 
-    it('leaves out the link definitions after the last section', () => {
+    it('leaves out the link definitions after the last section', async () => {
         assert.equal(
-            releaseNotes('v1.0.0', '1.0.0', CHANGELOG),
+            await releaseNotes('v1.0.0', '1.0.0', CHANGELOG),
             '- The first version.',
         )
     })
 
-    it('rejects a tag that does not match package.json', () => {
+    it('ends the section only at the next version', async () => {
+        const notes = `- See:
+
+    \`\`\`md
+    ## [1.0.0]
+
+    [1.0.0]: https://example.com
+    \`\`\`
+
+~~~md
+## [1.0.0]
+~~~
+
+## Upgrading
+
+[guide]: https://example.com/guide
+
+- Read the [guide].`
+        const changelog = `## [1.1.0]\n\n${notes}\n\n## 1.0.0\n\n- Old.\n`
+        assert.equal(
+            await releaseNotes('v1.1.0', '1.1.0', changelog),
+            // Prettier writes every fence with backticks
+            notes.replaceAll('~~~', '```'),
+        )
+    })
+
+    it('leaves code blocks as they are', async () => {
+        const notes = `    const indented = 1
+    const block = 2
+
+\`\`\`\`md
+\`\`\`js
+const a = 1;
+const  b = "2"
+\`\`\`
+## [1.0.0]
+two
+lines
+\`\`\`\``
+        const changelog = `## [1.1.0]\n\n${notes}\n\n## [1.0.0]\n\n- Old.\n`
+        assert.equal(await releaseNotes('v1.1.0', '1.1.0', changelog), notes)
+    })
+
+    it('joins numbers and quotes that are not a new block', async () => {
+        const changelog = `## [1.1.0]
+
+- The limit is
+  10. Then more
+  text here
+
+> A quote over
+> two lines
+
+> [!NOTE]
+> An alert that
+> is wrapped
+`
+        assert.equal(
+            await releaseNotes('v1.1.0', '1.1.0', changelog),
+            `- The limit is 10. Then more text here
+
+> A quote over two lines
+
+> [!NOTE]
+> An alert that is wrapped`,
+        )
+    })
+
+    it('adds the link definitions that the section uses', async () => {
+        const changelog = `## [1.1.0]
+
+- Reverts a change from [1.0.0]. See [the
+  docs][User guide].
+
+## [1.0.0]
+
+- Old.
+
+[1.1.0]: https://example.com/v1.1.0
+[1.0.0]: https://example.com/v1.0.0
+[user guide]: https://example.com/guide "Guide"
+`
+        assert.equal(
+            await releaseNotes('v1.1.0', '1.1.0', changelog),
+            `- Reverts a change from [1.0.0]. See [the docs][User guide].
+
+[1.0.0]: https://example.com/v1.0.0
+[user guide]: https://example.com/guide "Guide"`,
+        )
+    })
+
+    it('rejects a tag that does not match package.json', async () => {
         for (const tag of [
             'v1.0.0',
             '1.1.0',
@@ -91,30 +182,30 @@ After the code.`,
             '',
             undefined,
         ]) {
-            assert.throws(
+            await assert.rejects(
                 () => releaseNotes(tag, '1.1.0', CHANGELOG),
                 /does not match version 1\.1\.0 in package\.json/,
             )
         }
     })
 
-    it('rejects a prerelease', () => {
+    it('rejects a prerelease', async () => {
         const changelog = '## [1.1.0-rc.1]\n\n- A trial.\n'
-        assert.throws(
+        await assert.rejects(
             () => releaseNotes('v1.1.0-rc.1', '1.1.0-rc.1', changelog),
             /1\.1\.0-rc\.1 is a prerelease/,
         )
     })
 
-    it('rejects a version without a finished section', () => {
+    it('rejects a version without a finished section', async () => {
         // Missing, and still marked as unreleased
         for (const missing of ['1.3.0', '1.2.0']) {
-            assert.throws(
+            await assert.rejects(
                 () => releaseNotes(`v${missing}`, missing, CHANGELOG),
                 /CHANGELOG\.md has no heading/,
             )
         }
-        assert.throws(
+        await assert.rejects(
             () => releaseNotes('v1.0.1', '1.0.1', CHANGELOG),
             /in CHANGELOG\.md is empty/,
         )
